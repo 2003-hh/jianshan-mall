@@ -113,3 +113,33 @@ CREATE TABLE `user_profile` (
 ALTER TABLE order_item ADD CONSTRAINT fk_order_item_order FOREIGN KEY (order_id) REFERENCES order_header(id);
 CREATE INDEX idx_orders_user_created ON order_header (user_id, created_at);
 CREATE INDEX idx_after_sale_order_user ON after_sale_request (order_no, user_id);
+
+CREATE TABLE `user_account` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `user_id` varchar(255) NOT NULL,
+  `username` varchar(30) COLLATE utf8mb4_0900_as_ci NOT NULL,
+  `password_hash` varchar(255) NOT NULL,
+  `status` varchar(16) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT 'ACTIVE',
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_user_account_user_id` (`user_id`),
+  UNIQUE KEY `uk_user_account_username` (`username`),
+  CONSTRAINT `chk_user_account_status` CHECK (`status` IN ('ACTIVE', 'DISABLED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE `user_address` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `user_id` varchar(255) NOT NULL,
+  `recipient_name` varchar(64) NOT NULL,
+  `recipient_phone` varchar(32) NOT NULL,
+  `region` varchar(128) NOT NULL,
+  `detail_address` varchar(255) NOT NULL,
+  `is_default` tinyint unsigned NOT NULL DEFAULT 0,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  KEY `idx_user_address_user_default` (`user_id`, `is_default`),
+  CONSTRAINT `fk_user_address_account` FOREIGN KEY (`user_id`) REFERENCES `user_account` (`user_id`),
+  CONSTRAINT `chk_user_address_is_default` CHECK (`is_default` IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

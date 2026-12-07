@@ -2,6 +2,8 @@
 
 首版包含原课程 Agent 调试台和新 Java 业务后端。调试台用保留的第 41 课 Python Agent 执行对话。课程业务数据写入本机 MySQL 的 `Ecommerce` 库。
 
+消费者注册、登录和收货地址由独立的 `personal-service` 提供。前端对接及服务启动见[个人信息接口](personal-service/README.md)。
+
 | 本机入口 | 用途 |
 | --- | --- |
 | [Agent 调试台](http://127.0.0.1:5173/) | 电商完整版下的 agentDebugFrontend。 |

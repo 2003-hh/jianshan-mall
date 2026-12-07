@@ -1,0 +1,35 @@
+server:
+  address: ${APP_BIND_ADDRESS:127.0.0.1}
+  port: ${PERSONAL_SERVER_PORT:8083}
+  servlet:
+    session:
+      timeout: ${MALL_SESSION_TIMEOUT:30m}
+      tracking-modes: cookie
+      cookie:
+        name: MALL_SESSION
+        path: /
+        http-only: true
+        same-site: lax
+        secure: ${MALL_SESSION_COOKIE_SECURE:false}
+spring:
+  application:
+    name: personal-service
+  config:
+    import: "optional:nacos:personal-service.yaml"
+  cloud:
+    nacos:
+      server-addr: ${NACOS_ADDRESS:127.0.0.1:8848}
+      username: ${NACOS_USERNAME:}
+      password: ${NACOS_PASSWORD:}
+      discovery:
+        ip: ${MALL_ADVERTISE_IP:127.0.0.1}
+  datasource:
+    url: ${MALL_JDBC_URL:jdbc:mysql://127.0.0.1:3306/Ecommerce?connectionTimeZone=Asia/Shanghai}
+    username: ${MALL_DB_USER:xz_mall}
+    password: ${MALL_DB_PASSWORD:}
+  jackson:
+    default-property-inclusion: non_null
+mybatis:
+  mapper-locations: classpath:/mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true

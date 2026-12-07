@@ -17,6 +17,11 @@ spring:
           httpclient:
             response-timeout: 55s
           routes:
+            - id: personal
+              order: -1
+              uri: ${PERSONAL_ROUTE_URI:lb://personal-service}
+              predicates:
+                - Path=/api/mall/auth/**,/api/mall/addresses,/api/mall/addresses/**
             - id: mall
               uri: ${MALL_ROUTE_URI:lb://mall-service}
               predicates:
