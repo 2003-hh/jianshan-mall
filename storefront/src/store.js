@@ -7,6 +7,8 @@ export const useStore = defineStore('storefront', {
     orders: [],
     cases: [],
     user: '',
+    expiresAt: 0,
+    pendingPurchase: null,
     purchase: null,
   }),
 
@@ -17,6 +19,13 @@ export const useStore = defineStore('storefront', {
   },
 
   actions: {
+    takePendingPurchase(productId) {
+      const pending = this.pendingPurchase
+      if (pending?.productId !== productId) return null
+      this.pendingPurchase = null
+      return pending
+    },
+
     add(product, quantity) {
       const line = this.cart.find(item => item.id === product.id)
       if (line) {

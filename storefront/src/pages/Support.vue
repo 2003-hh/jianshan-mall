@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AccountSidebar from '../AccountSidebar.vue'
 import Breadcrumbs from '../Breadcrumbs.vue'
 import { useStore } from '../store'
+import { DEMO_USER } from '../demoAuth'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,11 +31,12 @@ const demo = {
   status: 'review',
   reason: '不再需要商品',
 }
+const hasDemoOrders = computed(() => store.user === DEMO_USER)
 
 const sale = computed(
   () =>
     store.cases.find(item => item.id === route.params.id) ||
-    (route.params.id === demo.id ? demo : null)
+    (hasDemoOrders.value && route.params.id === demo.id ? demo : null)
 )
 const status = computed(() => {
   const key =
@@ -48,7 +50,7 @@ const order = computed(() => store.orders.find(item => item.id === orderId.value
 const reference = computed(
   () =>
     order.value?.lines[0] ||
-    (['DEMO-0618', 'DEMO-0621', 'DEMO-0613'].includes(orderId.value)
+    (hasDemoOrders.value && ['DEMO-0618', 'DEMO-0621', 'DEMO-0613'].includes(orderId.value)
       ? {
           name: orderId.value === 'DEMO-0613' ? '65W GaN 快充充电器' : '降噪蓝牙耳机',
           image:
@@ -62,6 +64,10 @@ const amount = computed(
   () => sale.value?.amount ?? order.value?.total ?? (orderId.value === 'DEMO-0613' ? 199 : 599)
 )
 const eligible = computed(() => order.value?.status === '待发货' || orderId.value === 'DEMO-0621')
+const cases = computed(() => {
+  if (hasDemoOrders.value && !store.cases.some(item => item.id === demo.id)) return [...store.cases, demo]
+  return store.cases
+})
 const pageTitles = { request: '申请售后', case: '售后详情', materials: '补充材料', chat: '订单客服' }
 const breadcrumbs = computed(() => {
   if (['request', 'chat'].includes(route.name)) {
@@ -84,7 +90,7 @@ watch(
     draft.value = ''
     files.value = []
     messages.value =
-      route.name === 'chat' && orderId.value === 'DEMO-0618'
+      hasDemoOrders.value && route.name === 'chat' && orderId.value === 'DEMO-0618'
         ? [
             ['我', '帮我看看这单到哪了？'],
             ['见山客服 Agent', '订单 DEMO-0618 已发货，包裹已到达中转站。'],
@@ -153,8 +159,9 @@ function send() {
 
       <section class="panel">
         <h3>售后记录</h3>
+        <p v-if="!cases.length">还没有售后记录。</p>
         <div
-          v-for="item in [...store.cases, ...(store.cases.some(entry => entry.id === demo.id) ? [] : [demo])]"
+          v-for="item in cases"
           :key="item.id"
           class="line-item"
         >
@@ -178,8 +185,8 @@ function send() {
       <span v-if="reference">{{ sale ? '售后单号　' + sale.id : '订单号　' + orderId }}</span>
     </div>
 
-    <div v-if="!reference || (route.name === 'request' && !eligible)" class="panel empty">
-      <h2>{{ reference ? '当前订单状态暂不可申请此类退款' : '未找到相关记录' }}</h2>
+    <div v-if="!reference || (['case', 'materials'].includes(route.name) && !sale) || (route.name === 'request' && !eligible)" class="panel empty">
+      <h2>{{ route.name === 'request' && reference ? '当前订单状态暂不可申请此类退款' : '未找到记录或记录不可查看' }}</h2>
       <RouterLink class="btn" to="/orders">返回我的订单</RouterLink>
     </div>
 

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AccountSidebar from '../AccountSidebar.vue'
 import Breadcrumbs from '../Breadcrumbs.vue'
 import { useStore } from '../store'
+import { authenticate, DEMO_USER, openDemoSession, returnTarget } from '../demoAuth'
 
 const route = useRoute()
 const router = useRouter()
@@ -15,11 +16,18 @@ const credentials = reactive({ name: '', password: '', confirmation: '' })
 const form = reactive({})
 const error = reactive({ text: '' })
 
-const resume = computed(() => (route.query.next === '/checkout' ? '/checkout' : '/account'))
+const resume = computed(() => returnTarget(router, route.query.next) || '/account')
+const loginPrompt = computed(() => {
+  const destination = router.resolve(resume.value).name
+  if (destination === 'orders') return '登录后查看我的订单。'
+  if (destination === 'product') return '登录后继续购买这件商品。'
+  return '登录后继续购物或查看你的订单。'
+})
 const titles = { account: '个人中心', addresses: '收货地址', address: '编辑收货地址' }
 const title = computed(() =>
   route.name === 'address' && !route.params.id ? '新增收货地址' : titles[route.name]
 )
+const editingAddress = computed(() => store.addresses.find(item => item.id === Number(route.params.id)))
 const accountParents = computed(() => {
   if (route.name === 'account') return [['首页精选', '/']]
   const parents = [['我的账户', '/account']]
@@ -34,7 +42,7 @@ watch(
     Object.assign(
       form,
       { id: null, name: '', phone: '', region: '', street: '', primary: false },
-      store.addresses.find(item => item.id === Number(route.params.id))
+      editingAddress.value
     )
     credentials.password = ''
     credentials.confirmation = ''
@@ -43,7 +51,9 @@ watch(
 )
 
 function signIn() {
-  if (!credentials.name.trim()) {
+  if (store.user) return
+  const username = credentials.name.trim()
+  if (!username) {
     error.text = '请输入用户名'
     return
   }
@@ -51,10 +61,26 @@ function signIn() {
     error.text = '两次输入的密码不一致'
     return
   }
-  store.user = credentials.name.trim()
+  error.text = authenticate(username, credentials.password, register.value)
+  if (error.text) return
+  const destination = router.resolve(resume.value)
+  if (destination.name !== 'product' || destination.params.id !== store.pendingPurchase?.productId) {
+    store.pendingPurchase = null
+  }
+  openDemoSession(store, username)
   credentials.password = ''
   credentials.confirmation = ''
-  router.push(resume.value)
+  router.replace(resume.value)
+}
+
+function cancelSignIn() {
+  store.pendingPurchase = null
+  router.replace(returnTarget(router, route.query.back, true) || '/')
+}
+
+function signOut() {
+  store.$reset()
+  router.replace('/')
 }
 
 function save() {
@@ -83,7 +109,7 @@ function save() {
 
     <form class="stack" @submit.prevent="signIn">
       <h1>{{ register ? '创建账户' : '登录见山商城' }}</h1>
-      <p>{{ register ? '使用账户购买商品并查看订单。' : '登录后可继续结算或查看你的订单。' }}</p>
+      <p>{{ loginPrompt }}</p>
 
       <label>
         用户名
@@ -120,12 +146,14 @@ function save() {
 
       <p v-if="error.text" role="alert">{{ error.text }}</p>
       <button class="btn wide">{{ register ? '注册并登录' : '登录' }}</button>
+      <small v-if="!register">演示账号和密码均为 123。</small>
       <p>
         {{ register ? '已有账户？' : '还没有账户？' }}
         <RouterLink :to="{ name: register ? 'login' : 'register', query: route.query }">
           {{ register ? '去登录' : '创建账户' }} →
         </RouterLink>
       </p>
+      <button class="text-button" type="button" @click="cancelSignIn">取消并返回商城</button>
     </form>
   </div>
 
@@ -141,11 +169,10 @@ function save() {
       <div v-if="route.name === 'account'" class="stack">
         <section class="panel tinted between">
           <div>
-            <h2>{{ store.user || '访客' }}</h2>
+            <h2>{{ store.user }}</h2>
             <p>我的购物账户</p>
           </div>
-          <RouterLink v-if="!store.user" class="btn" to="/login">登录</RouterLink>
-          <button v-else class="btn outline" @click="store.user = ''">退出登录</button>
+          <button class="btn outline" @click="signOut">退出登录</button>
         </section>
 
         <section class="panel stack">
@@ -165,7 +192,7 @@ function save() {
           </div>
         </section>
 
-        <section class="panel">
+        <section v-if="store.user === DEMO_USER" class="panel">
           <div class="between">
             <h3>最近物流</h3>
             <span class="badge">运输中</span>
@@ -214,6 +241,10 @@ function save() {
       </div>
 
       <!-- 新增 / 编辑地址 -->
+      <section v-else-if="route.params.id && !editingAddress" class="panel empty">
+        <h2>未找到地址或地址不可查看</h2>
+        <RouterLink class="btn outline" to="/addresses">返回收货地址</RouterLink>
+      </section>
       <form v-else class="panel stack" @submit.prevent="save">
         <h3>收件信息</h3>
         <hr>

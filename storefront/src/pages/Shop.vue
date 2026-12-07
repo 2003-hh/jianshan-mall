@@ -193,8 +193,7 @@ watch(() => route.params.id, () => {
   message.value = ''
 })
 
-function buy(now) {
-  const amount = Math.min(99, Math.max(1, Number(quantity.value) || 1))
+function completePurchase(now, amount) {
   if (now) {
     store.purchase = { ...product.value, quantity: amount }
     router.push('/checkout')
@@ -203,6 +202,34 @@ function buy(now) {
     message.value = '已加入购物车'
   }
 }
+
+function buy(now) {
+  const amount = Math.min(99, Math.max(1, Math.trunc(Number(quantity.value)) || 1))
+  if (store.user && store.expiresAt <= Date.now()) store.$reset()
+  if (!store.user) {
+    store.pendingPurchase = {
+      action: now ? 'buy' : 'add',
+      productId: product.value.id,
+      quantity: amount,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    }
+    router.push({ name: 'login', query: { next: route.fullPath, back: route.fullPath } })
+    return
+  }
+  completePurchase(now, amount)
+}
+
+watch([product, () => store.user], ([item, user]) => {
+  if (!item || !user) return
+  const pending = store.takePendingPurchase(item.id)
+  if (!pending) return
+  if (pending.expiresAt <= Date.now()) {
+    message.value = '刚才的购买操作已过期，请重新选择数量。'
+    return
+  }
+  quantity.value = pending.quantity
+  completePurchase(pending.action === 'buy', pending.quantity)
+}, { immediate: true, flush: 'post' })
 </script>
 
 <template>
@@ -417,7 +444,7 @@ function buy(now) {
         </form>
         <div class="add-feedback">
           <output aria-live="polite">{{ message }}</output>
-          <RouterLink v-if="message" to="/cart">查看购物车 →</RouterLink>
+          <RouterLink v-if="message === '已加入购物车'" to="/cart">查看购物车 →</RouterLink>
         </div>
       </section>
     </div>

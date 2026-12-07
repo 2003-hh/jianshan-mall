@@ -40,7 +40,7 @@ watch(
         <button aria-label="提交搜索">搜索</button>
       </form>
 
-      <RouterLink to="/cart">购物车<span v-if="store.cartCount"> {{ store.cartCount }}</span></RouterLink>
+      <RouterLink to="/cart">购物车<span v-if="store.user && store.cartCount"> {{ store.cartCount }}</span></RouterLink>
       <RouterLink to="/account">我的账户</RouterLink>
     </div>
   </header>
@@ -50,7 +50,7 @@ watch(
   <footer class="wrap foot">
     <RouterLink to="/">见山商城</RouterLink>
     <div>
-      <RouterLink to="/orders/DEMO-0618/support">联系客服</RouterLink>
+      <RouterLink :to="{ name: 'order-support' }">联系客服</RouterLink>
       <RouterLink to="/after-sales">配送与售后</RouterLink>
     </div>
   </footer>

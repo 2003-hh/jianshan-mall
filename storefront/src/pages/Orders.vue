@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import AccountSidebar from '../AccountSidebar.vue'
 import Breadcrumbs from '../Breadcrumbs.vue'
 import { useStore } from '../store'
+import { DEMO_USER } from '../demoAuth'
 
 const route = useRoute()
 const store = useStore()
@@ -17,15 +18,16 @@ const demo = [
   lines: [{ name: item.name, image: item.image, quantity: 1, price: item.total }],
 }))
 
-const all = computed(() => [...store.orders, ...demo])
+const all = computed(() => [...store.orders, ...(store.user === DEMO_USER ? demo : [])])
+const selectingOrder = computed(() => route.name === 'order-support')
 const order = computed(() => all.value.find(item => item.id === route.params.id))
 const filtered = computed(() =>
-  all.value.filter(item => !route.query.status || item.status === route.query.status)
+  all.value.filter(item => selectingOrder.value || !route.query.status || item.status === route.query.status)
 )
 const shipped = computed(() => ['待收货', '已完成'].includes(order.value?.status))
 const breadcrumbs = computed(() => {
   const parents = [['我的账户', '/account']]
-  if (route.name !== 'orders') parents.push(['我的订单', '/orders'])
+  if (!['orders', 'order-support'].includes(route.name)) parents.push(['我的订单', '/orders'])
   if (route.name === 'logistics' && order.value) {
     parents.push(['订单详情', { name: 'order', params: { id: order.value.id } }])
   }
@@ -43,18 +45,19 @@ const log = [
 <template>
   <Breadcrumbs
     :parents="breadcrumbs"
-    :current="{ orders: '我的订单', order: '订单详情', logistics: '物流详情' }[route.name]"
+    :current="{ orders: '我的订单', 'order-support': '订单客服', order: '订单详情', logistics: '物流详情' }[route.name]"
   />
 
   <!-- 订单列表 -->
-  <template v-if="route.name === 'orders'">
-    <h1 class="page-title">我的订单</h1>
+  <template v-if="route.name === 'orders' || selectingOrder">
+    <h1 class="page-title">{{ selectingOrder ? '订单客服' : '我的订单' }}</h1>
 
     <div class="account-layout">
       <AccountSidebar />
 
       <section class="panel">
-        <nav class="tabs" aria-label="订单状态">
+        <p v-if="selectingOrder">选择需要咨询的订单。</p>
+        <nav v-else class="tabs" aria-label="订单状态">
           <RouterLink
             v-for="name in ['全部订单', '待付款', '待发货', '待收货', '已完成']"
             :key="name"
@@ -78,7 +81,8 @@ const log = [
               {{ item.lines[0].name }}<span v-if="item.lines.length > 1"> 等 {{ item.lines.length }} 件</span>
             </b>
             <strong>¥{{ item.total.toLocaleString() }}</strong>
-            <RouterLink class="btn outline" :to="'/orders/' + item.id">订单详情</RouterLink>
+            <RouterLink v-if="selectingOrder" class="btn outline" :to="{ name: 'chat', params: { id: item.id } }">咨询此订单</RouterLink>
+            <RouterLink v-else class="btn outline" :to="'/orders/' + item.id">订单详情</RouterLink>
           </div>
         </div>
       </section>
@@ -170,7 +174,7 @@ const log = [
 
   <!-- 订单不存在 -->
   <div v-else class="panel empty">
-    <h2>未找到订单</h2>
+    <h2>未找到订单或订单不可查看</h2>
     <RouterLink to="/orders" class="btn">返回我的订单</RouterLink>
   </div>
 </template>

@@ -5,6 +5,6 @@
     <RouterLink to="/orders">我的订单</RouterLink>
     <RouterLink to="/after-sales">我的售后</RouterLink>
     <RouterLink to="/addresses">收货地址</RouterLink>
-    <RouterLink to="/orders/DEMO-0618/support">订单客服</RouterLink>
+    <RouterLink :to="{ name: 'order-support' }">订单客服</RouterLink>
   </nav>
 </template>
