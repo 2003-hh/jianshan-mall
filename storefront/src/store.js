@@ -1,4 +1,7 @@
 import { defineStore } from 'pinia'
+import { clearCsrf, mall, mallCsrf, resetMallRequests } from './mallApi.js'
+
+let sessionProbe
 
 export const useStore = defineStore('storefront', {
   state: () => ({
@@ -6,8 +9,8 @@ export const useStore = defineStore('storefront', {
     addresses: [],
     orders: [],
     cases: [],
-    user: '',
-    expiresAt: 0,
+    user: null,
+    sessionState: 'unknown',
     pendingPurchase: null,
     purchase: null,
   }),
@@ -19,6 +22,78 @@ export const useStore = defineStore('storefront', {
   },
 
   actions: {
+    setSession(user, { keepIntent = false } = {}) {
+      const pending = keepIntent ? this.pendingPurchase : null
+      if (this.user?.userId !== user?.userId) {
+        resetMallRequests()
+        sessionProbe = undefined
+        this.$reset()
+        this.pendingPurchase = pending
+      }
+      this.user = user
+      this.sessionState = user ? 'ready' : 'guest'
+    },
+
+    checkSession(force = false) {
+      if (sessionProbe) return sessionProbe
+      if (!force && ['ready', 'guest'].includes(this.sessionState)) return Promise.resolve(this.user)
+      const request = mall('/auth/me').then(user => {
+        this.setSession(user, { keepIntent: !this.user })
+        return user
+      }).catch(error => {
+        if (error.status !== 401) throw error
+        this.setSession(null)
+        return null
+      }).finally(() => {
+        if (sessionProbe === request) sessionProbe = undefined
+      })
+      sessionProbe = request
+      return request
+    },
+
+    async signIn(body, register) {
+      let created = false
+      try {
+        if (register) {
+          await mall('/auth/register', { method: 'POST', body })
+          created = true
+        }
+        const user = await mall('/auth/login', { method: 'POST', body })
+        this.setSession(user, { keepIntent: true })
+      } catch (error) {
+        if (error.code === 'INVALID_CSRF_TOKEN') clearCsrf()
+        error.accountCreated = created
+        throw error
+      }
+      clearCsrf()
+      await mallCsrf().catch(() => {})
+    },
+
+    async signOut() {
+      await this.privateRequest('/auth/logout', { method: 'POST' })
+      resetMallRequests()
+      sessionProbe = undefined
+      this.$reset()
+      this.sessionState = 'signed-out'
+    },
+
+    async privateRequest(path, options) {
+      try {
+        return await mall(path, options)
+      } catch (error) {
+        if (error.status === 401) this.setSession(null)
+        if (error.code === 'INVALID_CSRF_TOKEN') {
+          clearCsrf()
+          if (await this.checkSession(true)) await mallCsrf()
+        }
+        throw error
+      }
+    },
+
+    async loadAddresses() {
+      this.addresses = await this.privateRequest('/addresses')
+    },
+
     takePendingPurchase(productId) {
       const pending = this.pendingPurchase
       if (pending?.productId !== productId) return null
@@ -53,20 +128,5 @@ export const useStore = defineStore('storefront', {
       return order
     },
 
-    saveAddress(value) {
-      if (value.primary || !this.addresses.length) {
-        this.addresses.forEach(item => {
-          item.primary = false
-        })
-        value.primary = true
-      }
-
-      const index = this.addresses.findIndex(item => item.id === value.id)
-      if (index < 0) {
-        this.addresses.push({ ...value, id: Date.now() })
-      } else {
-        this.addresses.splice(index, 1, { ...value })
-      }
-    },
   },
 })

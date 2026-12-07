@@ -1,10 +1,11 @@
 <script setup>
-import { computed, reactive, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AccountSidebar from '../AccountSidebar.vue'
 import Breadcrumbs from '../Breadcrumbs.vue'
 import { useStore } from '../store'
-import { authenticate, DEMO_USER, openDemoSession, returnTarget } from '../demoAuth'
+import { returnTarget } from '../navigation'
+import { mallError } from '../mallApi'
 
 const route = useRoute()
 const router = useRouter()
@@ -15,6 +16,13 @@ const register = computed(() => route.name === 'register')
 const credentials = reactive({ name: '', password: '', confirmation: '' })
 const form = reactive({})
 const error = reactive({ text: '' })
+const busy = ref(false)
+const loading = ref(false)
+const loadError = ref('')
+const addressMissing = ref(false)
+const createdAccount = ref(false)
+let loadVersion = 0
+onBeforeUnmount(() => { loadVersion++ })
 
 const resume = computed(() => returnTarget(router, route.query.next) || '/account')
 const loginPrompt = computed(() => {
@@ -27,7 +35,6 @@ const titles = { account: '个人中心', addresses: '收货地址', address: '�
 const title = computed(() =>
   route.name === 'address' && !route.params.id ? '新增收货地址' : titles[route.name]
 )
-const editingAddress = computed(() => store.addresses.find(item => item.id === Number(route.params.id)))
 const accountParents = computed(() => {
   if (route.name === 'account') return [['首页精选', '/']]
   const parents = [['我的账户', '/account']]
@@ -39,38 +46,89 @@ watch(
   () => route.fullPath,
   () => {
     error.text = ''
-    Object.assign(
-      form,
-      { id: null, name: '', phone: '', region: '', street: '', primary: false },
-      editingAddress.value
-    )
+    createdAccount.value = false
+    Object.assign(form, { name: '', phone: '', region: '', street: '', primary: false })
     credentials.password = ''
     credentials.confirmation = ''
+    void loadAddressPage()
   },
   { immediate: true }
 )
 
-function signIn() {
-  if (store.user) return
+async function loadAddressPage() {
+  const version = ++loadVersion
+  const id = route.params.id
+  const list = route.name === 'addresses'
+  const detail = route.name === 'address' && id
+  loading.value = Boolean(list || detail)
+  loadError.value = ''
+  addressMissing.value = false
+  if (!loading.value) return
+  try {
+    if (list) await store.loadAddresses()
+    else {
+      const address = await store.privateRequest('/addresses/' + encodeURIComponent(id))
+      if (version === loadVersion) Object.assign(form, address)
+    }
+  } catch (failure) {
+    if (version !== loadVersion || failure.name === 'AbortError') return
+    if (detail && failure.status === 404) addressMissing.value = true
+    else loadError.value = mallError(failure, '收货地址暂时无法加载，请重试。')
+  } finally {
+    if (version === loadVersion) loading.value = false
+  }
+}
+
+async function signIn() {
+  if (busy.value || store.user) return
   const username = credentials.name.trim()
   if (!username) {
     error.text = '请输入用户名'
     return
   }
-  if (register.value && credentials.password !== credentials.confirmation) {
+  if (new TextEncoder().encode(credentials.password).length > 72) {
+    error.text = '密码不能超过 72 个 UTF-8 字节。'
+    return
+  }
+  if (register.value && !createdAccount.value && credentials.password !== credentials.confirmation) {
     error.text = '两次输入的密码不一致'
     return
   }
-  error.text = authenticate(username, credentials.password, register.value)
-  if (error.text) return
+  error.text = ''
+  const source = route.fullPath
   const destination = router.resolve(resume.value)
   if (destination.name !== 'product' || destination.params.id !== store.pendingPurchase?.productId) {
     store.pendingPurchase = null
   }
-  openDemoSession(store, username)
-  credentials.password = ''
-  credentials.confirmation = ''
-  router.replace(resume.value)
+  busy.value = true
+  try {
+    await store.signIn({ username, password: credentials.password }, register.value && !createdAccount.value)
+    if (route.fullPath === source) await router.replace(destination.fullPath)
+  } catch (failure) {
+    if (failure.accountCreated) {
+      createdAccount.value = true
+      error.text = '账号已创建，请继续登录。'
+    } else if (failure.code === 'INVALID_CREDENTIALS') {
+      error.text = '用户名或密码错误，或账号已停用。'
+    } else {
+      error.text = mallError(failure, '暂时无法完成登录，请重试。')
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+async function retrySession() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    if (await store.checkSession(true)) await router.replace(resume.value)
+    else error.text = '当前没有有效会话，请登录。'
+  } catch (failure) {
+    error.text = mallError(failure, '暂时无法检查会话，请重试。')
+  } finally {
+    busy.value = false
+  }
 }
 
 function cancelSignIn() {
@@ -78,18 +136,63 @@ function cancelSignIn() {
   router.replace(returnTarget(router, route.query.back, true) || '/')
 }
 
-function signOut() {
-  store.$reset()
-  router.replace('/')
+async function signOut() {
+  if (busy.value) return
+  busy.value = true
+  error.text = ''
+  try {
+    await store.signOut()
+    await router.replace('/')
+  } catch (failure) {
+    error.text = mallError(failure, '暂时无法退出登录，请重试。')
+  } finally {
+    busy.value = false
+  }
 }
 
-function save() {
-  if (!form.name.trim() || !form.region.trim() || !form.street.trim()) {
+async function save() {
+  if (busy.value || loading.value || loadError.value || addressMissing.value) return
+  const body = { name: form.name.trim(), phone: form.phone.trim(), region: form.region.trim(), street: form.street.trim() }
+  if (Object.values(body).some(value => !value)) {
     error.text = '请填写完整的收件信息'
     return
   }
-  store.saveAddress({ ...form })
-  router.push(route.query.next === '/checkout' ? '/checkout' : '/addresses')
+  const source = route.fullPath
+  const id = route.params.id
+  const checkout = route.query.next === '/checkout'
+  busy.value = true
+  error.text = ''
+  try {
+    const address = await store.privateRequest(id ? '/addresses/' + encodeURIComponent(id) : '/addresses', {
+      method: id ? 'PUT' : 'POST',
+      body: id ? body : { ...body, primary: form.primary },
+    })
+    if (route.fullPath === source) {
+      await router.replace(checkout ? { name: 'checkout', query: { addressId: address.id } } : '/addresses')
+    }
+  } catch (failure) {
+    if (route.fullPath !== source || failure.name === 'AbortError') return
+    if (failure.status === 404) addressMissing.value = true
+    else error.text = mallError(failure, id ? '暂时无法确认地址是否保存，请重试。' : '暂时无法确认是否新增成功，请先到地址列表核对。')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function updateAddress(id, remove) {
+  if (busy.value || loading.value) return
+  busy.value = true
+  error.text = ''
+  try {
+    await store.privateRequest(`/addresses/${id}${remove ? '' : '/default'}`, { method: remove ? 'DELETE' : 'PUT' })
+    await loadAddressPage()
+  } catch (failure) {
+    if (failure.name === 'AbortError') return
+    if (failure.status === 404) await loadAddressPage()
+    error.text = mallError(failure, '暂时无法确认修改结果，请刷新列表核对。')
+  } finally {
+    busy.value = false
+  }
 }
 </script>
 
@@ -110,6 +213,7 @@ function save() {
     <form class="stack" @submit.prevent="signIn">
       <h1>{{ register ? '创建账户' : '登录见山商城' }}</h1>
       <p>{{ loginPrompt }}</p>
+      <p v-if="route.query.retry === '1'" role="status">暂时无法检查会话。<button type="button" class="text-button" :disabled="busy" @click="retrySession">重试</button></p>
 
       <label>
         用户名
@@ -117,6 +221,7 @@ function save() {
           v-model="credentials.name"
           required
           maxlength="30"
+          :readonly="createdAccount"
           autocomplete="username"
           placeholder="输入用户名"
         >
@@ -132,7 +237,7 @@ function save() {
           placeholder="输入密码"
         >
       </label>
-      <label v-if="register">
+      <label v-if="register && !createdAccount">
         确认密码
         <input
           v-model="credentials.confirmation"
@@ -145,15 +250,14 @@ function save() {
       </label>
 
       <p v-if="error.text" role="alert">{{ error.text }}</p>
-      <button class="btn wide">{{ register ? '注册并登录' : '登录' }}</button>
-      <small v-if="!register">演示账号和密码均为 123。</small>
+      <button class="btn wide" :disabled="busy">{{ register && !createdAccount ? '注册并登录' : '登录' }}</button>
       <p>
         {{ register ? '已有账户？' : '还没有账户？' }}
         <RouterLink :to="{ name: register ? 'login' : 'register', query: route.query }">
           {{ register ? '去登录' : '创建账户' }} →
         </RouterLink>
       </p>
-      <button class="text-button" type="button" @click="cancelSignIn">取消并返回商城</button>
+      <button class="text-button" type="button" :disabled="busy" @click="cancelSignIn">取消并返回商城</button>
     </form>
   </div>
 
@@ -169,11 +273,12 @@ function save() {
       <div v-if="route.name === 'account'" class="stack">
         <section class="panel tinted between">
           <div>
-            <h2>{{ store.user }}</h2>
+            <h2>{{ store.user?.nickname || store.user?.username }}</h2>
             <p>我的购物账户</p>
           </div>
-          <button class="btn outline" @click="signOut">退出登录</button>
+          <button class="btn outline" :disabled="busy" @click="signOut">退出登录</button>
         </section>
+        <p v-if="error.text" role="alert">{{ error.text }}</p>
 
         <section class="panel stack">
           <div class="between">
@@ -192,28 +297,20 @@ function save() {
           </div>
         </section>
 
-        <section v-if="store.user === DEMO_USER" class="panel">
-          <div class="between">
-            <h3>最近物流</h3>
-            <span class="badge">运输中</span>
-          </div>
-          <div class="line-item">
-            <img src="/products/noise-cancelling-earbuds.png" alt="">
-            <div class="grow">
-              降噪蓝牙耳机<br>
-              <small>包裹已到达中转站</small>
-            </div>
-            <RouterLink class="btn outline" to="/orders/DEMO-0618/logistics">查看物流</RouterLink>
-          </div>
-        </section>
       </div>
 
       <!-- 地址列表 -->
+      <p v-else-if="loading" class="panel" role="status">正在加载收货地址…</p>
+      <section v-else-if="loadError" class="panel stack">
+        <p role="alert">{{ loadError }}</p>
+        <button class="btn outline" @click="loadAddressPage">重试</button>
+      </section>
       <div v-else-if="route.name === 'addresses'" class="stack">
         <div class="between">
           <h3>常用地址</h3>
           <RouterLink class="btn" to="/addresses/edit">＋ 新增收货地址</RouterLink>
         </div>
+        <p v-if="error.text" role="alert">{{ error.text }}</p>
         <div v-if="!store.addresses.length" class="panel">还没有收货地址。</div>
         <section v-for="item in store.addresses" :key="item.id" class="panel address-card between">
           <div>
@@ -226,13 +323,15 @@ function save() {
             <button
               v-if="!item.primary"
               class="btn outline"
-              @click="store.saveAddress({ ...item, primary: true })"
+              :disabled="busy"
+              @click="updateAddress(item.id, false)"
             >
               设为默认
             </button>
             <button
               class="text-button"
-              @click="store.addresses = store.addresses.filter(address => address.id !== item.id)"
+              :disabled="busy"
+              @click="updateAddress(item.id, true)"
             >
               删除
             </button>
@@ -241,7 +340,7 @@ function save() {
       </div>
 
       <!-- 新增 / 编辑地址 -->
-      <section v-else-if="route.params.id && !editingAddress" class="panel empty">
+      <section v-else-if="addressMissing" class="panel empty">
         <h2>未找到地址或地址不可查看</h2>
         <RouterLink class="btn outline" to="/addresses">返回收货地址</RouterLink>
       </section>
@@ -251,27 +350,27 @@ function save() {
         <div class="fields">
           <label>
             收件人
-            <input v-model="form.name" required maxlength="30">
+            <input v-model="form.name" required maxlength="64">
           </label>
           <label>
             联系电话
-            <input v-model="form.phone" type="tel" required pattern="[0-9]{7,20}">
+            <input v-model="form.phone" type="tel" required maxlength="32">
           </label>
         </div>
         <label>
           所在地区
-          <input v-model="form.region" required placeholder="省 / 市 / 区">
+          <input v-model="form.region" required maxlength="128" placeholder="省 / 市 / 区">
         </label>
         <label>
           详细地址
-          <input v-model="form.street" required maxlength="100">
+          <input v-model="form.street" required maxlength="255">
         </label>
-        <label class="inline">
+        <label v-if="!route.params.id" class="inline">
           <input v-model="form.primary" type="checkbox"> 设为默认收货地址
         </label>
         <p v-if="error.text" role="alert">{{ error.text }}</p>
         <div class="actions">
-          <button class="btn">保存地址</button>
+          <button class="btn" :disabled="busy">保存地址</button>
           <RouterLink
             :to="route.query.next === '/checkout' ? '/checkout' : '/addresses'"
             class="btn outline"

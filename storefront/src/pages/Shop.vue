@@ -7,6 +7,7 @@ import Breadcrumbs from '../Breadcrumbs.vue'
 import HomeGrainient from '../HomeGrainient.vue'
 import SpotlightCard from '../vendor/vue-bits/SpotlightCard.vue'
 import ShinyText from '../vendor/vue-bits/ShinyText.vue'
+import { requestLogin } from '../loginPrompt.js'
 import { useStore } from '../store'
 
 const route = useRoute()
@@ -41,6 +42,7 @@ const filtersOpen = ref(false)
 const priceError = ref(false)
 const quantity = ref(1)
 const message = ref('')
+const checkingPurchase = ref(false)
 const page = ref(1)
 
 const query = computed(() => String(route.query.q || '').trim())
@@ -203,20 +205,30 @@ function completePurchase(now, amount) {
   }
 }
 
-function buy(now) {
+async function buy(now) {
+  if (checkingPurchase.value) return
+  const source = route.fullPath
+  const item = product.value
   const amount = Math.min(99, Math.max(1, Math.trunc(Number(quantity.value)) || 1))
-  if (store.user && store.expiresAt <= Date.now()) store.$reset()
-  if (!store.user) {
-    store.pendingPurchase = {
-      action: now ? 'buy' : 'add',
-      productId: product.value.id,
-      quantity: amount,
-      expiresAt: Date.now() + 10 * 60 * 1000,
-    }
-    router.push({ name: 'login', query: { next: route.fullPath, back: route.fullPath } })
-    return
+  checkingPurchase.value = true
+  const trigger = document.activeElement
+  const prompt = offline => requestLogin({
+    source, next: source, offline, trigger,
+    title: now ? '登录后继续结算' : '登录后加入购物车',
+    detail: item.name + ' × ' + amount,
+    purchase: { action: now ? 'buy' : 'add', productId: item.id, quantity: amount },
+    resume: () => completePurchase(now, amount),
+  })
+  try {
+    const user = await store.checkSession(true)
+    if (route.fullPath !== source) return
+    if (user) completePurchase(now, amount)
+    else prompt(false)
+  } catch (error) {
+    if (error.name !== 'AbortError' && route.fullPath === source) prompt(true)
+  } finally {
+    checkingPurchase.value = false
   }
-  completePurchase(now, amount)
 }
 
 watch([product, () => store.user], ([item, user]) => {
@@ -438,8 +450,8 @@ watch([product, () => store.user], ([item, user]) => {
             <input v-model.number="quantity" type="number" min="1" max="99" required>
           </label>
           <div class="actions">
-            <button type="button" class="btn secondary" @click="buy(false)">加入购物车</button>
-            <button class="btn">立即购买</button>
+            <button type="button" class="btn secondary" :disabled="checkingPurchase" @click="buy(false)">加入购物车</button>
+            <button class="btn" :disabled="checkingPurchase">立即购买</button>
           </div>
         </form>
         <div class="add-feedback">

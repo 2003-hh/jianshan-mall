@@ -1,8 +1,9 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useStore } from '../store'
 import Breadcrumbs from '../Breadcrumbs.vue'
+import { mallError } from '../mallApi'
 
 const route = useRoute()
 const router = useRouter()
@@ -19,6 +20,9 @@ const steps = ['购物车', '确认订单', '支付', '完成']
 const stepIndexes = { cart: 0, checkout: 1, payment: 2 }
 
 const addressId = ref(null)
+const addressLoading = ref(false)
+const addressError = ref('')
+let addressRequest = 0
 
 const lines = computed(() =>
   route.name === 'cart' ? store.cart : store.purchase ? [store.purchase] : store.selected
@@ -31,6 +35,29 @@ const order = computed(() => store.orders.find(item => item.id === route.params.
 const address = computed(
   () => store.addresses.find(item => item.id === addressId.value) || store.address
 )
+
+async function loadAddresses() {
+  const request = ++addressRequest
+  addressLoading.value = route.name === 'checkout'
+  addressError.value = ''
+  addressId.value = null
+  if (!addressLoading.value) return
+  const requested = String(route.query.addressId ?? '')
+  try {
+    await store.loadAddresses()
+    if (request === addressRequest) {
+      addressId.value = store.addresses.find(item => String(item.id) === requested)?.id ?? null
+    }
+  } catch (error) {
+    if (request === addressRequest && error.name !== 'AbortError') {
+      addressError.value = mallError(error, '暂时无法加载收货地址，请重试。')
+    }
+  } finally {
+    if (request === addressRequest) addressLoading.value = false
+  }
+}
+
+watch([() => route.name, () => route.query.addressId], loadAddresses, { immediate: true })
 
 const status = computed(() => {
   if (order.value?.status === '待发货') return 'success'
@@ -60,10 +87,7 @@ function checkout() {
     router.push('/checkout')
     return
   }
-  if (!store.user) {
-    router.push({ name: 'login', query: { next: '/checkout' } })
-    return
-  }
+  if (addressLoading.value || addressError.value || !store.user) return
   if (!address.value) {
     router.push({ name: 'address', query: { next: '/checkout' } })
     return
@@ -111,7 +135,12 @@ function pay(state) {
             <RouterLink :to="{ name: 'address', query: { next: '/checkout' } }">新增地址　›</RouterLink>
           </div>
           <hr>
-          <template v-if="address">
+          <p v-if="addressLoading" role="status">正在加载收货地址…</p>
+          <div v-else-if="addressError">
+            <p role="alert">{{ addressError }}</p>
+            <button class="btn outline" @click="loadAddresses">重试</button>
+          </div>
+          <template v-else-if="address">
             <b>{{ address.name }}　{{ address.phone }}</b>
             <p>{{ address.region }}　{{ address.street }}</p>
             <label v-if="store.addresses.length > 1">
@@ -190,7 +219,7 @@ function pay(state) {
           <b>合计</b>
           <strong class="price">¥{{ total.toLocaleString() }}</strong>
         </div>
-        <button class="btn wide" :disabled="!selected.length" @click="checkout">
+        <button class="btn wide" :disabled="!selected.length || addressLoading || !!addressError" @click="checkout">
           {{ route.name === 'cart' ? '去结算（' + selected.length + '）' : '提交订单' }}
         </button>
         <small>{{ route.name === 'cart' ? '仅结算已勾选的商品' : '提交后前往沙箱收银台付款' }}</small>

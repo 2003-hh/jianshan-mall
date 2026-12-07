@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { returnTarget } from './demoAuth.js'
+import { loginPrompt, requestLogin } from './loginPrompt.js'
+import { returnTarget } from './navigation.js'
 import { useStore } from './store.js'
 
 const shop = () => import('./pages/Shop.vue')
@@ -39,12 +40,45 @@ const router = createRouter({
 })
 
 let lastPublicPage = '/'
-router.beforeEach((to, from) => {
-  const store = useStore()
-  if (store.user && store.expiresAt <= Date.now()) store.$reset()
+const titles = {
+  cart: '查看购物车', checkout: '继续结算', payment: '查看付款页面', result: '查看支付结果',
+  account: '查看我的账户', addresses: '查看收货地址', address: '管理收货地址',
+  orders: '查看我的订单', order: '查看订单详情', logistics: '查看订单物流',
+  'order-support': '联系订单客服', chat: '联系订单客服', request: '申请售后',
+  cases: '查看我的售后', case: '查看售后详情', materials: '补充售后材料',
+}
 
-  if (to.meta.requiresAuth && !store.user) {
-    return { name: 'login', query: { next: to.fullPath, back: lastPublicPage } }
+export function privateReminder(to, from, expired = false, offline = false) {
+  const source = from.name && returnTarget(router, from.fullPath, true) || lastPublicPage
+  requestLogin({
+    source, next: to.fullPath, offline,
+    title: expired ? '登录已过期' : '登录后' + titles[to.name],
+    detail: expired ? '请重新登录，再继续刚才的操作。' : '',
+  })
+  return source
+}
+
+let navigationId = 0
+router.beforeEach(async (to, from) => {
+  const id = ++navigationId
+  const store = useStore()
+  if (to.meta.requiresAuth) {
+    let offline = false
+    let user
+    try {
+      user = await store.checkSession(true)
+    } catch {
+      offline = true
+    }
+    if (id !== navigationId) return false
+    if (!user) {
+      const source = privateReminder(to, from, Boolean(from.meta.requiresAuth && !offline), offline)
+      if (from.name && from.fullPath === source) return false
+      const { path, query, hash } = router.resolve(source)
+      return { path, query, hash, replace: true }
+    }
+  } else if (store.sessionState !== 'signed-out') {
+    void store.checkSession().catch(() => {})
   }
 
   if (store.user && ['login', 'register'].includes(to.name)) {
@@ -57,6 +91,7 @@ router.beforeEach((to, from) => {
 })
 
 router.afterEach((to, _, failure) => {
+  if (!failure && loginPrompt.value && loginPrompt.value.source !== to.fullPath) loginPrompt.value = null
   if (!failure && returnTarget(router, to.fullPath, true)) lastPublicPage = to.fullPath
 })
 

@@ -2,10 +2,15 @@
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useStore } from './store.js'
+import LoginPrompt from './LoginPrompt.vue'
+import { privateReminder } from './router.js'
 
 const route = useRoute()
 const router = useRouter()
 const store = useStore()
+watch(() => store.sessionState, state => {
+  if (state === 'guest' && route.meta.requiresAuth) router.replace(privateReminder(route, route, true))
+})
 
 const search = ref('')
 
@@ -45,7 +50,11 @@ watch(
     </div>
   </header>
 
-  <main :class="route.name === 'home' ? 'home-main' : 'wrap'"><RouterView /></main>
+  <main tabindex="-1" :class="route.name === 'home' ? 'home-main' : 'wrap'">
+    <RouterView v-if="!route.meta.requiresAuth || store.user" />
+  </main>
+
+  <LoginPrompt />
 
   <footer class="wrap foot">
     <RouterLink to="/">见山商城</RouterLink>

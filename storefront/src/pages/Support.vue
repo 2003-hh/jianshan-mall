@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import AccountSidebar from '../AccountSidebar.vue'
 import Breadcrumbs from '../Breadcrumbs.vue'
 import { useStore } from '../store'
-import { DEMO_USER } from '../demoAuth'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,50 +23,13 @@ const statuses = {
   rejected: ['审核未通过', '本次申请未通过审核', '可联系订单客服了解审核说明。'],
 }
 
-const demo = {
-  id: 'AS-0621',
-  orderId: 'DEMO-0621',
-  amount: 599,
-  status: 'review',
-  reason: '不再需要商品',
-}
-const hasDemoOrders = computed(() => store.user === DEMO_USER)
-
-const sale = computed(
-  () =>
-    store.cases.find(item => item.id === route.params.id) ||
-    (hasDemoOrders.value && route.params.id === demo.id ? demo : null)
-)
-const status = computed(() => {
-  const key =
-    sale.value === demo && Object.hasOwn(statuses, route.query.preview)
-      ? route.query.preview
-      : sale.value?.status
-  return statuses[key] || statuses.review
-})
+const sale = computed(() => store.cases.find(item => item.id === route.params.id))
+const status = computed(() => statuses[sale.value?.status] || statuses.review)
 const orderId = computed(() => sale.value?.orderId || route.params.id)
 const order = computed(() => store.orders.find(item => item.id === orderId.value))
-const reference = computed(
-  () =>
-    order.value?.lines[0] ||
-    (hasDemoOrders.value && ['DEMO-0618', 'DEMO-0621', 'DEMO-0613'].includes(orderId.value)
-      ? {
-          name: orderId.value === 'DEMO-0613' ? '65W GaN 快充充电器' : '降噪蓝牙耳机',
-          image:
-            '/products/' +
-            (orderId.value === 'DEMO-0613' ? 'gan-fast-charger' : 'noise-cancelling-earbuds') +
-            '.png',
-        }
-      : null)
-)
-const amount = computed(
-  () => sale.value?.amount ?? order.value?.total ?? (orderId.value === 'DEMO-0613' ? 199 : 599)
-)
-const eligible = computed(() => order.value?.status === '待发货' || orderId.value === 'DEMO-0621')
-const cases = computed(() => {
-  if (hasDemoOrders.value && !store.cases.some(item => item.id === demo.id)) return [...store.cases, demo]
-  return store.cases
-})
+const reference = computed(() => order.value?.lines[0])
+const amount = computed(() => sale.value?.amount ?? order.value?.total ?? 0)
+const eligible = computed(() => order.value?.status === '待发货')
 const pageTitles = { request: '申请售后', case: '售后详情', materials: '补充材料', chat: '订单客服' }
 const breadcrumbs = computed(() => {
   if (['request', 'chat'].includes(route.name)) {
@@ -89,21 +51,13 @@ watch(
     note.value = ''
     draft.value = ''
     files.value = []
-    messages.value =
-      hasDemoOrders.value && route.name === 'chat' && orderId.value === 'DEMO-0618'
-        ? [
-            ['我', '帮我看看这单到哪了？'],
-            ['见山客服 Agent', '订单 DEMO-0618 已发货，包裹已到达中转站。'],
-          ]
-        : []
+    messages.value = []
   },
   { immediate: true }
 )
 
 function submit() {
-  const existing =
-    store.cases.find(item => item.orderId === orderId.value) ||
-    (orderId.value === demo.orderId ? demo : null)
+  const existing = store.cases.find(item => item.orderId === orderId.value)
   if (existing) {
     router.push('/after-sales/' + existing.id)
     return
@@ -123,11 +77,7 @@ function submit() {
 }
 
 function append() {
-  if (sale.value === demo) {
-    store.cases.unshift({ ...demo, status: 'review', note: note.value, files: files.value })
-  } else {
-    Object.assign(sale.value, { status: 'review', note: note.value, files: files.value })
-  }
+  Object.assign(sale.value, { status: 'review', note: note.value, files: files.value })
   router.push('/after-sales/' + sale.value.id)
 }
 
@@ -137,12 +87,7 @@ function send() {
 
   messages.value.push(
     ['我', content],
-    [
-      '见山客服 Agent',
-      orderId.value === 'DEMO-0618'
-        ? '演示回复：包裹正在运输中，详情见订单物流。'
-        : '演示回复：你可以打开订单详情查看当前状态。',
-    ]
+    ['客服演示', '你可以打开订单详情查看当前状态。']
   )
   draft.value = ''
 }
@@ -159,9 +104,9 @@ function send() {
 
       <section class="panel">
         <h3>售后记录</h3>
-        <p v-if="!cases.length">还没有售后记录。</p>
+        <p v-if="!store.cases.length">还没有售后记录。</p>
         <div
-          v-for="item in cases"
+          v-for="item in store.cases"
           :key="item.id"
           class="line-item"
         >
@@ -262,19 +207,6 @@ function send() {
           补充材料
         </RouterLink>
         <RouterLink v-else class="btn outline" to="/after-sales">返回我的售后</RouterLink>
-        <details v-if="sale === demo">
-          <summary>查看演示状态</summary>
-          <div class="actions">
-            <RouterLink
-              v-for="(labels, key) in statuses"
-              :key="key"
-              class="btn outline"
-              :to="{ name: 'case', params: { id: sale.id }, query: { preview: key } }"
-            >
-              {{ labels[0] }}
-            </RouterLink>
-          </div>
-        </details>
       </section>
 
       <!-- 订单客服 -->
@@ -289,9 +221,6 @@ function send() {
             <p>{{ msg }}</p>
           </div>
         </div>
-        <RouterLink v-if="orderId === 'DEMO-0618'" :to="'/orders/' + orderId + '/logistics'">
-          查看完整物流　→
-        </RouterLink>
         <form class="composer" @submit.prevent="send">
           <input
             v-model="draft"
@@ -316,9 +245,7 @@ function send() {
         </div>
         <div v-if="route.name === 'chat'" class="between">
           <span>订单状态</span>
-          <b>
-            {{ order?.status || (orderId === 'DEMO-0618' ? '已发货' : orderId === 'DEMO-0613' ? '已完成' : '待发货') }}
-          </b>
+          <b>{{ order.status }}</b>
         </div>
         <div class="between">
           <span>订单金额</span>

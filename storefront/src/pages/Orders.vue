@@ -4,25 +4,14 @@ import { useRoute } from 'vue-router'
 import AccountSidebar from '../AccountSidebar.vue'
 import Breadcrumbs from '../Breadcrumbs.vue'
 import { useStore } from '../store'
-import { DEMO_USER } from '../demoAuth'
 
 const route = useRoute()
 const store = useStore()
 
-const demo = [
-  { id: 'DEMO-0621', status: '待发货', name: '降噪蓝牙耳机', total: 599, image: '/products/noise-cancelling-earbuds.png' },
-  { id: 'DEMO-0618', status: '待收货', name: '降噪蓝牙耳机', total: 599, image: '/products/noise-cancelling-earbuds.png' },
-  { id: 'DEMO-0613', status: '已完成', name: '65W GaN 快充充电器', total: 199, image: '/products/gan-fast-charger.png' },
-].map(item => ({
-  ...item,
-  lines: [{ name: item.name, image: item.image, quantity: 1, price: item.total }],
-}))
-
-const all = computed(() => [...store.orders, ...(store.user === DEMO_USER ? demo : [])])
 const selectingOrder = computed(() => route.name === 'order-support')
-const order = computed(() => all.value.find(item => item.id === route.params.id))
+const order = computed(() => store.orders.find(item => item.id === route.params.id))
 const filtered = computed(() =>
-  all.value.filter(item => selectingOrder.value || !route.query.status || item.status === route.query.status)
+  store.orders.filter(item => selectingOrder.value || !route.query.status || item.status === route.query.status)
 )
 const shipped = computed(() => ['待收货', '已完成'].includes(order.value?.status))
 const breadcrumbs = computed(() => {
@@ -34,12 +23,6 @@ const breadcrumbs = computed(() => {
   return parents
 })
 
-const log = [
-  ['运输中', '06 月 19 日 08:42　包裹已到达中转站。'],
-  ['运输中', '06 月 18 日 19:26　包裹已离开发货地。'],
-  ['已揽收', '06 月 18 日 16:15　承运商已揽收包裹。'],
-  ['已发货', '06 月 18 日 15:40　商家已完成发货。'],
-]
 </script>
 
 <template>
@@ -104,16 +87,7 @@ const log = [
             <span class="badge">{{ order.status === '待收货' ? '已发货' : order.status }}</span>
           </div>
           <hr>
-          <ol v-if="shipped && order.id === 'DEMO-0618'" class="timeline">
-            <li
-              v-for="[name, desc] in (route.name === 'logistics' ? log : [log[0], log[3]])"
-              :key="desc"
-            >
-              <b>{{ name }}</b><br>
-              <small>{{ desc }}</small>
-            </li>
-          </ol>
-          <p v-else>{{ shipped ? '暂无更多物流记录。' : '订单发货后将在这里显示物流进度。' }}</p>
+          <p>{{ shipped ? '暂无物流记录。' : '订单发货后将在这里显示物流进度。' }}</p>
           <RouterLink
             v-if="shipped && route.name === 'order'"
             :to="'/orders/' + order.id + '/logistics'"
@@ -135,9 +109,6 @@ const log = [
 
       <aside class="summary stack checkout-receipt">
         <h3>{{ route.name === 'logistics' ? '配送信息' : '订单摘要' }}</h3>
-        <p v-if="route.name === 'logistics' && order.id === 'DEMO-0618'">
-          普通快递 · 演示运单 JS-0618-01
-        </p>
         <p v-if="order.address">
           {{ order.address.name }}　{{ order.address.region }} {{ order.address.street }}
         </p>
