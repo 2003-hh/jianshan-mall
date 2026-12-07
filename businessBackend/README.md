@@ -4,6 +4,8 @@
 
 消费者注册、登录和收货地址由独立的 `personal-service` 提供。前端对接及服务启动见[个人信息接口](personal-service/README.md)。
 
+商品浏览与管理由独立的 `product-service` 提供。接口、已有数据库升级及管理员联调条件见[商品浏览与管理](product-service/README.md)。
+
 | 本机入口 | 用途 |
 | --- | --- |
 | [Agent 调试台](http://127.0.0.1:5173/) | 电商完整版下的 agentDebugFrontend。 |

@@ -68,6 +68,7 @@ CREATE TABLE `product` (
   `scenario_tags` varchar(255) DEFAULT NULL,
   `stock` int DEFAULT NULL,
   `updated_at` datetime(6) DEFAULT NULL,
+  `version` bigint NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `UKh3w5r1mx6d0e5c6um32dgyjej` (`code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

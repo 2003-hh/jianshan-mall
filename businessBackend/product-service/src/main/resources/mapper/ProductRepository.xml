@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.product.ProductRepository">
+  <sql id="columns">
+    id, code, name, category, description, highlights, image_url, price, stock, active, version
+  </sql>
+  <sql id="visible">
+    active = b'1' AND price &gt; 0 AND stock &gt;= 0
+    AND TRIM(code) &lt;&gt; '' AND TRIM(name) &lt;&gt; ''
+    AND TRIM(category) &lt;&gt; '' AND TRIM(image_url) &lt;&gt; ''
+    AND (image_url REGEXP '^/products/[a-zA-Z0-9_.-]+$'
+         OR image_url REGEXP '^https?://[^[:space:]/?#]+')
+  </sql>
+  <sql id="filters">
+    WHERE <include refid="visible"/>
+    <if test="q.keyword != null">
+      AND (LOCATE(#{q.keyword}, name) &gt; 0 OR LOCATE(#{q.keyword}, category) &gt; 0)
+    </if>
+    <if test="q.category != null">AND category = #{q.category}</if>
+    <if test="q.minPrice != null">AND price &gt;= #{q.minPrice}</if>
+    <if test="q.maxPrice != null">AND price &lt;= #{q.maxPrice}</if>
+  </sql>
+  <select id="browse" resultType="com.teachdemo.product.ProductData$Row">
+    SELECT <include refid="columns"/> FROM product <include refid="filters"/>
+    ORDER BY
+    <choose>
+      <when test="q.sort == 'priceAsc'">price ASC,</when>
+      <when test="q.sort == 'priceDesc'">price DESC,</when>
+    </choose>
+    id ASC LIMIT #{q.size} OFFSET #{q.offset}
+  </select>
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM product <include refid="filters"/>
+  </select>
+  <select id="categories" resultType="string">
+    SELECT DISTINCT category FROM product WHERE <include refid="visible"/> ORDER BY category
+  </select>
+  <select id="publicDetail" resultType="com.teachdemo.product.ProductData$Row">
+    SELECT <include refid="columns"/> FROM product WHERE id = #{id} AND <include refid="visible"/>
+  </select>
+  <select id="adminList" resultType="com.teachdemo.product.ProductData$Row">
+    SELECT <include refid="columns"/> FROM product
+    <if test="active != null">WHERE COALESCE(active, b'0') = #{active}</if>
+    ORDER BY id DESC
+  </select>
+  <select id="adminDetail" resultType="com.teachdemo.product.ProductData$Row">
+    SELECT <include refid="columns"/> FROM product WHERE id = #{id}
+  </select>
+  <insert id="create" useGeneratedKeys="true" keyProperty="row.id" keyColumn="id">
+    INSERT INTO product (code, name, category, description, highlights, image_url, price, stock, active, created_at, updated_at)
+    VALUES (#{row.data.code}, #{row.data.name}, #{row.data.category}, #{row.data.description}, #{row.data.highlights},
+      #{row.data.imageUrl}, #{row.data.price}, #{row.data.stock}, b'0', CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))
+  </insert>
+  <update id="edit">
+    UPDATE product SET name = #{details.name}, category = #{details.category}, description = #{details.description},
+      highlights = COALESCE(#{details.highlights}, highlights), image_url = #{details.imageUrl}, price = #{details.price},
+      version = version + 1, updated_at = CURRENT_TIMESTAMP(6)
+    WHERE id = #{id} AND version = #{details.version}
+  </update>
+  <update id="status">
+    UPDATE product SET active = #{change.active}, version = version + 1, updated_at = CURRENT_TIMESTAMP(6)
+    WHERE id = #{id} AND version = #{change.version}
+  </update>
+  <update id="stock">
+    UPDATE product SET stock = #{change.stock}, version = version + 1, updated_at = CURRENT_TIMESTAMP(6)
+    WHERE id = #{id} AND version = #{change.version}
+  </update>
+</mapper>
