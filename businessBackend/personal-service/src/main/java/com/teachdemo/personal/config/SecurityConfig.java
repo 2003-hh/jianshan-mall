@@ -77,7 +77,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/mall/auth/csrf", "/actuator/health").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/mall/auth/register", "/api/mall/auth/login").permitAll()
                 .requestMatchers("/api/mall/auth/**", "/api/mall/addresses", "/api/mall/addresses/**",
-                    "/internal/product-admin/session").hasRole("CONSUMER")
+                    "/internal/product-admin/session", "/internal/trade/session").hasRole("CONSUMER")
                 .anyRequest().denyAll())
             .addFilterBefore((request, response, chain) -> {
                 var authentication = SecurityContextHolder.getContext().getAuthentication();

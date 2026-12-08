@@ -17,6 +17,11 @@ spring:
           httpclient:
             response-timeout: 55s
           routes:
+            - id: trade
+              order: -3
+              uri: ${TRADE_ROUTE_URI:lb://trade-service}
+              predicates:
+                - Path=/api/mall/cart/**,/api/mall/checkout/preview
             - id: product
               order: -2
               uri: ${PRODUCT_ROUTE_URI:lb://product-service}

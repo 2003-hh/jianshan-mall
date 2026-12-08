@@ -6,6 +6,8 @@
 
 商品浏览与管理由独立的 `product-service` 提供。接口、已有数据库升级及管理员联调条件见[商品浏览与管理](product-service/README.md)。
 
+购物车与结算预览由独立的 `trade-service` 提供，见[接口契约、数据库升级与启动说明](trade-service/README.md)。
+
 | 本机入口 | 用途 |
 | --- | --- |
 | [Agent 调试台](http://127.0.0.1:5173/) | 电商完整版下的 agentDebugFrontend。 |

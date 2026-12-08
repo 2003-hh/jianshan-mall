@@ -2,6 +2,7 @@ package com.teachdemo.product.repository;
 
 import com.teachdemo.product.dto.ProductRequests.*;
 import com.teachdemo.product.dto.ProductViews.Stats;
+import com.teachdemo.product.dto.TradeProductFact;
 import com.teachdemo.product.entity.NewProduct;
 import com.teachdemo.product.entity.Product;
 import java.math.BigDecimal;
@@ -19,6 +20,7 @@ public interface ProductRepository {
     long count(@Param("q") CatalogQuery query);
     List<String> categories();
     Product publicDetail(@Param("id") long id);
+    List<TradeProductFact> tradeFacts(@Param("ids") List<Long> ids);
     List<Product> adminList(@Param("q") AdminQuery query);
     long adminCount(@Param("q") AdminQuery query);
     Stats adminStats();

@@ -3,7 +3,7 @@
   <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>3.5.11</version></parent>
   <groupId>com.teachdemo</groupId><artifactId>businessBackend</artifactId><version>1.0.0-SNAPSHOT</version>
   <packaging>pom</packaging>
-  <modules><module>mall-service</module><module>personal-service</module><module>product-service</module><module>api-gateway</module></modules>
+  <modules><module>mall-service</module><module>personal-service</module><module>product-service</module><module>trade-service</module><module>api-gateway</module></modules>
   <properties><java.version>17</java.version></properties>
   <dependencyManagement><dependencies>
     <dependency><groupId>org.springframework.cloud</groupId><artifactId>spring-cloud-dependencies</artifactId><version>2025.0.1</version><type>pom</type><scope>import</scope></dependency>
