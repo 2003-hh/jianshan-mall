@@ -7,6 +7,7 @@ import Breadcrumbs from '../Breadcrumbs.vue'
 import HomeGrainient from '../HomeGrainient.vue'
 import SpotlightCard from '../vendor/vue-bits/SpotlightCard.vue'
 import ShinyText from '../vendor/vue-bits/ShinyText.vue'
+import { tradeError } from '../tradeUi.js'
 import { requestLogin } from '../loginPrompt.js'
 import { catalog, catalogCategories, catalogItem, legacyProductId } from '../catalogApi.js'
 import { useStore } from '../store'
@@ -27,6 +28,7 @@ const priceError = ref(false)
 const quantity = ref(1)
 const message = ref('')
 const checkingPurchase = ref(false)
+const adding = ref(false)
 const page = ref(1)
 
 const query = computed(() => String(route.query.q || '').trim())
@@ -214,22 +216,32 @@ watch(() => route.params.id, () => {
   message.value = ''
 })
 
-function completePurchase(now, amount) {
-  if (!product.value?.purchasable || amount > purchaseMax.value) {
+async function completePurchase(now, amount) {
+  const item = product.value
+  if (!item?.purchasable || amount > purchaseMax.value) {
     message.value = '当前库存不足，请重新选择购买数量。'
     return
   }
   if (now) {
-    store.purchase = { ...product.value, quantity: amount }
-    router.push('/checkout')
-  } else {
-    store.add(product.value, amount)
-    message.value = '已加入购物车'
+    await router.push({ name: 'checkout', query: { mode: 'BUY_NOW', productId: item.id, quantity: amount } })
+    return
+  }
+  if (adding.value) return
+  adding.value = true
+  message.value = ''
+  const source = route.fullPath
+  try {
+    await store.addToCart(item.id, amount)
+    if (route.fullPath === source) message.value = '已加入购物车'
+  } catch (error) {
+    if (error.name !== 'AbortError' && route.fullPath === source) message.value = tradeError(error, '暂时无法确认加购结果，请先查看购物车。')
+  } finally {
+    adding.value = false
   }
 }
 
 async function buy(now) {
-  if (checkingPurchase.value) return
+  if (checkingPurchase.value || adding.value) return
   const source = route.fullPath
   const item = product.value
   const amount = Math.max(1, Math.trunc(Number(quantity.value)) || 1)
@@ -246,7 +258,7 @@ async function buy(now) {
   try {
     const user = await store.checkSession(true)
     if (route.fullPath !== source) return
-    if (user) completePurchase(now, amount)
+    if (user) await completePurchase(now, amount)
     else prompt(false)
   } catch (error) {
     if (error.name !== 'AbortError' && route.fullPath === source) prompt(true)
@@ -462,8 +474,8 @@ watch([product, () => store.user], ([item, user]) => {
             <input v-model.number="quantity" type="number" min="1" :max="purchaseMax" required>
           </label>
           <div class="actions">
-            <button type="button" class="btn secondary" :disabled="checkingPurchase" @click="buy(false)">加入购物车</button>
-            <button class="btn" :disabled="checkingPurchase">立即购买</button>
+            <button type="button" class="btn secondary" :disabled="checkingPurchase || adding" @click="buy(false)">加入购物车</button>
+            <button class="btn" :disabled="checkingPurchase || adding">立即购买</button>
           </div>
         </form>
         <div class="add-feedback">

@@ -12,6 +12,7 @@ async function request(path, method = 'GET', body) {
     method, headers, credentials: 'same-origin',
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+  if (response.status === 204) return
   const data = await response.json().catch(() => null)
   if (!response.ok || !data?.success) {
     if (response.status === 401 || data?.code === 'INVALID_CSRF_TOKEN') csrfRequest = undefined
@@ -44,3 +45,4 @@ export const auth = {
   },
 }
 export const adminProductRequest = (suffix = '', method, body) => request('/api/admin/products' + suffix, method, body)
+export const adminCategoryRequest = (suffix = '', method, body) => request('/api/admin/product-categories' + suffix, method, body)

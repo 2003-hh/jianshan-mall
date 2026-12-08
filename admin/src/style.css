@@ -94,3 +94,11 @@ dialog::backdrop{background:#162c244f}
 .login-panel .brand{margin:0;font-size:16px}
 .login-panel h1{font-size:32px;margin-bottom:5px}
 .login-panel button{min-height:44px}
+.list-pagination,.page-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.list-pagination{justify-content:space-between}
+.page-buttons button{min-height:34px}
+nav a:not([aria-current]){background:transparent}
+nav a:not([aria-current]):hover{background:#2c4b3e}
+nav a+a{margin-top:6px}
+.category-search{margin-top:15px;max-width:28rem}
+@media(max-width:900px){nav{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}nav a+a{margin-top:0}}

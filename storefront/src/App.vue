@@ -12,6 +12,10 @@ watch(() => store.sessionState, state => {
   if (state === 'guest' && route.meta.requiresAuth) router.replace(privateReminder(route, route, true))
 })
 
+watch(() => store.user?.userId, id => {
+  if (id && route.name !== 'cart') void store.loadCart().catch(() => {})
+}, { immediate: true })
+
 const search = ref('')
 
 watch(

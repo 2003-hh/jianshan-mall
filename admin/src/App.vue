@@ -1,5 +1,7 @@
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import CategoryManager from './CategoryManager.vue'
+import { categoryRepository } from './categories.js'
 import { auth } from './adminApi.js'
 import { demoImages, productRepository } from './products.js'
 
@@ -13,16 +15,27 @@ const formError = ref('')
 const panel = ref(null)
 const dialog = ref(null)
 const form = ref({})
-const categories = computed(() => [...new Set(products.value.map(item => item.category))].sort((a, b) => a.localeCompare(b, 'zh-CN')))
-const activeCount = computed(() => products.value.filter(item => item.active).length)
-const soldOut = computed(() => products.value.filter(item => item.active && !item.stock).length)
-const rows = computed(() => products.value.filter(item => {
-  const query = keyword.value.trim().toLowerCase()
-  return (!query || [item.name, item.code].some(value => value.toLowerCase().includes(query)))
-    && (!category.value || item.category === category.value)
-    && (!status.value || (status.value === 'active') === item.active)
-}))
-const title = computed(() => ({ create: '新建商品', edit: '编辑商品', stock: '库存盘点', status: panel.value?.item?.active ? '下架商品' : '上架商品' })[panel.value?.mode])
+const pageSize = 10
+const page = ref(1)
+const total = ref(0)
+const stats = ref(null)
+const categories = ref([])
+const categoryError = ref('')
+const categoryLoading = ref(false)
+let categoryRequest = 0
+const currentPage = ref(location.hash === '#categories' ? 'categories' : 'products')
+
+function navigate() {
+  currentPage.value = location.hash === '#categories' ? 'categories' : 'products'
+}
+onMounted(() => window.addEventListener('hashchange', navigate))
+onUnmounted(() => window.removeEventListener('hashchange', navigate))
+const listError = ref('')
+const lastPage = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const firstRow = computed(() => (page.value - 1) * pageSize + 1)
+let listRequest = 0
+let filterTimer
+const title = computed(() => ({ create: '新建商品', edit: '编辑商品', stock: '库存盘点', remove: '删除商品', status: panel.value?.item?.active ? '下架商品' : '上架商品' })[panel.value?.mode])
 
 const user = ref(null)
 const booting = ref(true)
@@ -35,20 +48,90 @@ const credentials = ref({ username: '', password: '' })
 function accessFailure(failure) {
   if (failure.status !== 401 && (failure.status !== 403 || failure.code === 'INVALID_CSRF_TOKEN')) return false
   user.value = null
-  products.value = []
+  resetList()
   notice.value = ''
   dialog.value?.close()
   authError.value = failure.status === 401 ? '请重新登录管理员账号。' : '当前账号没有商品管理权限。'
   return true
 }
 
+function resetList() {
+  clearTimeout(filterTimer)
+  listRequest++
+  page.value = 1
+  products.value = []
+  total.value = 0
+  stats.value = null
+  categoryRequest++
+  categories.value = []
+  listError.value = ''
+  loading.value = false
+}
+
 async function refresh() {
-  error.value = ''
+  clearTimeout(filterTimer)
+  const request = ++listRequest
+  listError.value = ''
   loading.value = true
-  try { products.value = await productRepository.list() }
-  catch (failure) {
-    if (!accessFailure(failure)) error.value = '无法读取商品，请重试。'
-  } finally { loading.value = false }
+  try {
+    const result = await productRepository.list({
+      page: page.value, size: pageSize, keyword: keyword.value.trim(), categoryId: category.value,
+      active: status.value ? status.value === 'active' : null,
+    })
+    if (request !== listRequest) return
+    total.value = result.total
+    stats.value = result.stats
+    if (page.value > lastPage.value) {
+      page.value = lastPage.value
+      if (result.total) return await refresh()
+    }
+    products.value = result.items
+  } catch (failure) {
+    if (request === listRequest && !accessFailure(failure)) listError.value = '无法读取商品，请重试。'
+  } finally {
+    if (request === listRequest) loading.value = false
+  }
+}
+
+async function loadCategories() {
+  const request = ++categoryRequest
+  categoryLoading.value = true
+  categoryError.value = ''
+  try {
+    const items = await categoryRepository.options()
+    if (request !== categoryRequest) return
+    categories.value = items
+    if (category.value && !items.some(item => item.id === category.value)) category.value = ''
+  } catch (failure) {
+    if (request === categoryRequest && !accessFailure(failure)) categoryError.value = '无法加载分类选项。'
+  } finally {
+    if (request === categoryRequest) categoryLoading.value = false
+  }
+}
+
+async function loadProducts() {
+  await Promise.all([refresh(), loadCategories()])
+}
+
+watch(currentPage, view => {
+  if (view === 'products' && user.value) void loadProducts()
+})
+
+watch([keyword, category, status], ([query], [previousQuery]) => {
+  if (!user.value) return
+  page.value = 1
+  clearTimeout(filterTimer)
+  listRequest++
+  listError.value = ''
+  loading.value = true
+  if (query !== previousQuery) filterTimer = setTimeout(refresh, 240)
+  else void refresh()
+})
+
+function turnPage(target) {
+  if (loading.value || target < 1 || target > lastPage.value) return
+  page.value = target
+  void refresh()
 }
 
 async function resume(login = false) {
@@ -63,7 +146,7 @@ async function resume(login = false) {
       return
     }
     user.value = account
-    await refresh()
+    if (currentPage.value === 'products') await loadProducts()
   } catch (failure) {
     if (login && failure.status === 401) authError.value = '用户名或密码不正确。'
     else if (failure.status !== 401) authError.value = failure.message || '暂时无法连接登录服务。'
@@ -81,7 +164,7 @@ async function logout() {
   try {
     await auth.logout()
     user.value = null
-    products.value = []
+    resetList()
     notice.value = ''
   } catch (failure) {
     if (!accessFailure(failure)) error.value = failure.code === 'INVALID_CSRF_TOKEN' ? '安全令牌已清除，请重新点击退出。' : '退出失败，请重试。'
@@ -93,7 +176,7 @@ function setForm(mode, item) {
   formError.value = ''
   conflict.value = false
   form.value = item ? { ...item, description: item.description ?? '', highlights: item.highlights ?? '' }
-    : { code: '', name: '', category: '', imageUrl: '', description: '', highlights: '', price: '', stock: '0' }
+    : { code: '', name: '', categoryId: '', imageUrl: '', description: '', highlights: '', price: '', stock: '0' }
 }
 
 async function open(mode, item) {
@@ -131,11 +214,20 @@ async function save() {
     if (mode === 'edit') await productRepository.edit(item, data)
     if (mode === 'stock') await productRepository.setStock(item, data.stock)
     if (mode === 'status') await productRepository.setStatus(item, !item.active)
-    notice.value = { create: '商品已创建，当前为下架状态。', edit: '商品资料已保存。', stock: '盘点完成，库存已更新。', status: item?.active ? '商品已下架。' : '商品已上架。' }[mode]
+    if (mode === 'remove') await productRepository.remove(item)
+    notice.value = { create: '商品已创建，当前为下架状态。', edit: '商品资料已保存。', stock: '盘点完成，库存已更新。', remove: '商品已删除。', status: item?.active ? '商品已下架。' : '商品已上架。' }[mode]
     dialog.value.close()
     await refresh()
   } catch (failure) {
     if (accessFailure(failure)) return
+    if (mode === 'remove' && [404, 409].includes(failure.status)) {
+      dialog.value.close()
+      await refresh()
+      error.value = failure.code === 'PRODUCT_STILL_ACTIVE' ? '商品已上架，请先下架再删除。'
+        : failure.status === 404 ? '商品已不存在。' : '商品已被更新，请核对后重新发起删除。'
+      return
+    }
+    if (failure.code === 'CATEGORY_NOT_FOUND') await loadCategories()
     conflict.value = failure.status === 409 && mode !== 'create'
     formError.value = conflict.value
       ? '商品已被更新。重新读取会替换当前表单内容，请核对后再提交。'
@@ -147,6 +239,10 @@ function clearFilters() {
   keyword.value = ''
   category.value = ''
   status.value = ''
+}
+
+function onCategoryError(failure) {
+  accessFailure(failure)
 }
 
 function money(price) {
@@ -175,22 +271,24 @@ function money(price) {
       <div class="brand"><span class="mark" aria-hidden="true">山</span><div><b>见山商城</b><small>商家管理</small></div></div>
       <nav aria-label="工作台">
         <span class="nav-label">日常经营</span>
-        <a href="./" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5M12 12v9M8 5.2l8 4.5"/></svg>商品管理</a>
+        <a href="#products" :aria-current="currentPage === 'products' ? 'page' : undefined"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5M12 12v9M8 5.2l8 4.5"/></svg>商品管理</a>
+        <a href="#categories" :aria-current="currentPage === 'categories' ? 'page' : undefined">商品分类</a>
       </nav>
       
     </aside>
     <main>
-      <header class="topline"><span>工作台 <b>/</b> 商品管理</span><button type="button" :disabled="busy" @click="logout">退出登录</button></header>
-      <div class="workspace">
+      <header class="topline"><span>工作台 <b>/</b> {{ currentPage === 'categories' ? '商品分类' : '商品管理' }}</span><button type="button" :disabled="busy" @click="logout">退出登录</button></header>
+      <CategoryManager v-if="currentPage === 'categories'" @access-error="onCategoryError" />
+      <div v-else class="workspace">
         <div class="page-head">
           <div><h1>商品管理</h1><p>维护商品资料、在售状态和实物库存。</p></div>
           <button class="primary add" type="button" @click="open('create')"><span aria-hidden="true">＋</span> 新建商品</button>
         </div>
         <dl class="summary">
-          <div><dt>全部商品</dt><dd>{{ products.length }}</dd></div>
-          <div><dt>已上架</dt><dd>{{ activeCount }}</dd></div>
-          <div><dt>已下架</dt><dd>{{ products.length - activeCount }}</dd></div>
-          <div><dt>在售商品缺货</dt><dd>{{ soldOut }}</dd></div>
+          <div><dt>全部商品</dt><dd>{{ stats?.total ?? '—' }}</dd></div>
+          <div><dt>已上架</dt><dd>{{ stats?.active ?? '—' }}</dd></div>
+          <div><dt>已下架</dt><dd>{{ stats?.inactive ?? '—' }}</dd></div>
+          <div><dt>在售商品缺货</dt><dd>{{ stats?.soldOut ?? '—' }}</dd></div>
         </dl>
         <p v-if="error" role="alert" class="error">{{ error }} <button @click="refresh">重试</button></p>
         <section class="catalog" aria-labelledby="list-title">
@@ -198,38 +296,48 @@ function money(price) {
             <h2 id="list-title">商品列表</h2>
             <div class="filters">
               <label><span>搜索商品</span><input v-model="keyword" type="search" placeholder="输入名称或编码"></label>
-              <label><span>分类</span><select v-model="category" aria-label="分类"><option value="">全部分类</option><option v-for="name in categories" :key="name">{{ name }}</option></select></label>
+              <label><span>分类</span><select v-model="category" aria-label="分类" :disabled="categoryLoading"><option value="">全部分类</option><option v-for="item in categories" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
               <label><span>状态</span><select v-model="status" aria-label="状态"><option value="">全部状态</option><option value="active">已上架</option><option value="inactive">已下架</option></select></label>
               <button class="reset" type="button" :disabled="!keyword && !category && !status" @click="clearFilters">清除筛选</button>
             </div>
           </div>
+          <p v-if="categoryError" class="empty" role="alert">{{ categoryError }} <button @click="loadCategories">重试分类</button></p>
           <p v-if="loading" class="empty" role="status">正在加载商品…</p>
-          <table v-else-if="rows.length">
+          <p v-else-if="listError" class="empty" role="alert">{{ listError }} <button @click="refresh">重试</button></p>
+          <table v-else-if="products.length">
             <thead><tr><th scope="col">商品 / 编码</th><th scope="col">分类</th><th scope="col">售价</th><th scope="col">库存</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
             <tbody>
-              <tr v-for="item in rows" :key="item.id">
+              <tr v-for="item in products" :key="item.id">
                 <th scope="row"><span class="product"><img :src="item.imageUrl" alt="" referrerpolicy="no-referrer" @error="$event.target.style.visibility = 'hidden'" @load="$event.target.style.visibility = ''"><span><b>{{ item.name }}</b><small>{{ item.code }}</small></span></span></th>
                 <td data-label="分类">{{ item.category }}</td>
                 <td data-label="售价" class="price">{{ money(item.price) }}</td>
                 <td data-label="库存" class="stock" :class="{ zero: !item.stock }">{{ item.stock }}<small v-if="!item.stock"> · 缺货</small></td>
                 <td data-label="状态"><span class="badge" :class="{ active: item.active }">{{ item.active ? '已上架' : '已下架' }}</span></td>
-                <td class="actions"><button @click="open('edit', item)">编辑</button><button @click="open('stock', item)">盘点</button><button @click="open('status', item)">{{ item.active ? '下架' : '上架' }}</button></td>
+                <td class="actions"><button @click="open('edit', item)">编辑</button><button @click="open('stock', item)">盘点</button><button @click="open('status', item)">{{ item.active ? '下架' : '上架' }}</button><button :disabled="item.active" :title="item.active ? '请先下架商品' : undefined" @click="open('remove', item)">删除</button></td>
               </tr>
             </tbody>
           </table>
           <div v-else class="empty">没有符合条件的商品。</div>
-          <footer>显示 {{ rows.length }} 件商品</footer>
+          <footer v-if="!loading && !listError" class="list-pagination">
+            <span role="status">{{ total ? `显示第 ${firstRow}–${firstRow + products.length - 1} 件，共 ${total} 件` : '共 0 件匹配商品' }}</span>
+            <div v-if="total" class="page-buttons" role="group" aria-label="商品分页">
+              <button type="button" :disabled="page === 1" @click="turnPage(page - 1)">上一页</button>
+              <span>第 {{ page }} / {{ lastPage }} 页</span>
+              <button type="button" :disabled="page === lastPage" @click="turnPage(page + 1)">下一页</button>
+            </div>
+          </footer>
         </section>
       </div>
     </main>
     <Transition><div v-if="notice" class="notice" role="status"><span>{{ notice }}</span><button aria-label="关闭提示" @click="notice = ''">×</button></div></Transition>
-    <dialog ref="dialog" aria-labelledby="dialog-title" @cancel="busy && $event.preventDefault()" @click.self="!busy && $event.target.close()">
+    <dialog v-if="currentPage === 'products'" ref="dialog" aria-labelledby="dialog-title" @cancel="busy && $event.preventDefault()" @click.self="!busy && $event.target.close()">
       <form v-if="panel" class="editor" @submit.prevent="save">
         <header><div><h2 id="dialog-title">{{ title }}</h2><p v-if="panel.item">{{ panel.item.name }} · {{ panel.item.code }}</p><p v-else>保存后为下架状态，可在列表中上架。</p></div><button type="button" class="close" aria-label="关闭" :disabled="busy" @click="dialog.close()">×</button></header>
         <div v-if="panel.mode === 'create' || panel.mode === 'edit'" class="fields">
           <label>商品编码<input v-model="form.code" required maxlength="255" :readonly="panel.mode === 'edit'"></label>
           <label>商品名称<input v-model="form.name" required maxlength="255"></label>
-          <label>分类<input v-model="form.category" required maxlength="255" list="categories"><datalist id="categories"><option v-for="name in categories" :key="name" :value="name"></option></datalist></label>
+          <label>分类<select v-model="form.categoryId" aria-label="商品分类" required :disabled="categoryLoading || !!categoryError"><option value="" disabled>请选择分类</option><option v-for="item in categories" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+          <p v-if="categoryError" class="wide error" role="alert">{{ categoryError }} <button type="button" @click="loadCategories">重试分类</button></p>
           <label>售价（元）<input v-model="form.price" required inputmode="decimal" maxlength="39"></label>
           <label v-if="panel.mode === 'create'">初始库存<input v-model="form.stock" type="number" required min="0" max="2147483647" step="1"></label>
           <label>示例图片<select aria-label="示例图片" :value="demoImages.some(item => item.path === form.imageUrl) ? form.imageUrl : ''" @change="form.imageUrl = $event.target.value"><option value="">选择示例图片</option><option v-for="image in demoImages" :key="image.path" :value="image.path">{{ image.name }}</option></select></label>
@@ -240,9 +348,10 @@ function money(price) {
         <div v-else-if="panel.mode === 'stock'" class="fields">
           <label class="wide">盘点后的库存<input v-model="form.stock" type="number" required min="0" max="2147483647" step="1"><small>当前库存 {{ panel.item.stock }} 件。提交值将替换当前库存。</small></label>
         </div>
+        <p v-else-if="panel.mode === 'remove'">确定删除「{{ panel.item.name }}」（{{ panel.item.code }}）？删除后将从商品列表移除。</p>
         <p v-else>{{ panel.item.active ? '下架后商品将从公开目录隐藏。' : panel.item.stock ? '确认将这件商品标记为已上架？' : '当前库存为 0，上架后为缺货状态。' }}</p>
         <p v-if="formError" class="error" role="alert">{{ formError }}</p>
-        <footer><button v-if="conflict" type="button" :disabled="busy" @click="reloadForm">重新读取</button><button type="button" :disabled="busy" @click="dialog.close()">取消</button><button class="primary" type="submit" :disabled="busy || conflict">{{ panel.mode === 'status' ? '确认' + title.slice(0, 2) : '保存' }}</button></footer>
+        <footer><button v-if="conflict" type="button" :disabled="busy" @click="reloadForm">重新读取</button><button type="button" :disabled="busy" @click="dialog.close()">取消</button><button class="primary" type="submit" :disabled="busy || conflict || (['create', 'edit'].includes(panel.mode) && (categoryLoading || !!categoryError))">{{ panel.mode === 'remove' ? '确认删除' : panel.mode === 'status' ? '确认' + title.slice(0, 2) : '保存' }}</button></footer>
       </form>
     </dialog>
   </div>

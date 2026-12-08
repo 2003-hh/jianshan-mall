@@ -18,6 +18,10 @@ export async function mall(path, { method = 'GET', body, signal = context.signal
     method, headers, credentials: 'same-origin', signal,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+  if (response.status === 204) {
+    signal?.throwIfAborted()
+    return
+  }
   const result = await response.json().catch(() => null)
   signal?.throwIfAborted()
   if (!response.ok || !result?.success) {
