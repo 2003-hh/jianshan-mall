@@ -184,9 +184,9 @@ function pay(state) {
               v-model.number="line.quantity"
               type="number"
               min="1"
-              max="99"
+              :max="Math.min(99, line.stock ?? 99)"
               :aria-label="line.name + '数量'"
-              @change="line.quantity = Math.min(99, Math.max(1, Number(line.quantity) || 1))"
+              @change="line.quantity = Math.min(99, line.stock ?? 99, Math.max(1, Number(line.quantity) || 1))"
             >
             <span v-else>× {{ line.quantity }}</span>
             <strong>¥{{ (line.price * line.quantity).toLocaleString() }}</strong>

@@ -1,5 +1,6 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { auth } from './adminApi.js'
 import { demoImages, productRepository } from './products.js'
 
 const products = ref([])
@@ -23,36 +24,123 @@ const rows = computed(() => products.value.filter(item => {
 }))
 const title = computed(() => ({ create: '新建商品', edit: '编辑商品', stock: '库存盘点', status: panel.value?.item?.active ? '下架商品' : '上架商品' })[panel.value?.mode])
 
-function refresh() {
-  error.value = ''
-  try { products.value = productRepository.list() }
-  catch { error.value = '无法读取本地演示数据，请检查浏览器存储权限。' }
-}
-onMounted(() => { refresh(); window.addEventListener('storage', refresh) })
-onUnmounted(() => window.removeEventListener('storage', refresh))
+const user = ref(null)
+const booting = ref(true)
+const busy = ref(false)
+const loading = ref(false)
+const conflict = ref(false)
+const authError = ref('')
+const credentials = ref({ username: '', password: '' })
 
-async function open(mode, item) {
+function accessFailure(failure) {
+  if (failure.status !== 401 && (failure.status !== 403 || failure.code === 'INVALID_CSRF_TOKEN')) return false
+  user.value = null
+  products.value = []
+  notice.value = ''
+  dialog.value?.close()
+  authError.value = failure.status === 401 ? '请重新登录管理员账号。' : '当前账号没有商品管理权限。'
+  return true
+}
+
+async function refresh() {
+  error.value = ''
+  loading.value = true
+  try { products.value = await productRepository.list() }
+  catch (failure) {
+    if (!accessFailure(failure)) error.value = '无法读取商品，请重试。'
+  } finally { loading.value = false }
+}
+
+async function resume(login = false) {
+  if (busy.value) return
+  busy.value = true
+  authError.value = ''
+  try {
+    const account = login ? await auth.login(credentials.value) : await auth.me()
+    if (login) await auth.prepareWrite()
+    if (account.roleCode !== 'ADMIN') {
+      authError.value = '当前账号没有商品管理权限，请使用管理员账号。'
+      return
+    }
+    user.value = account
+    await refresh()
+  } catch (failure) {
+    if (login && failure.status === 401) authError.value = '用户名或密码不正确。'
+    else if (failure.status !== 401) authError.value = failure.message || '暂时无法连接登录服务。'
+  } finally {
+    credentials.value.password = ''
+    booting.value = false
+    busy.value = false
+  }
+}
+onMounted(() => resume())
+
+async function logout() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await auth.logout()
+    user.value = null
+    products.value = []
+    notice.value = ''
+  } catch (failure) {
+    if (!accessFailure(failure)) error.value = failure.code === 'INVALID_CSRF_TOKEN' ? '安全令牌已清除，请重新点击退出。' : '退出失败，请重试。'
+  } finally { busy.value = false }
+}
+
+function setForm(mode, item) {
   panel.value = { mode, item }
   formError.value = ''
-  form.value = item ? { ...item } : { code: '', name: '', category: '', imageUrl: '', description: '', price: '', stock: '0' }
-  await nextTick()
-  dialog.value.showModal()
+  conflict.value = false
+  form.value = item ? { ...item, description: item.description ?? '', highlights: item.highlights ?? '' }
+    : { code: '', name: '', category: '', imageUrl: '', description: '', highlights: '', price: '', stock: '0' }
 }
 
-function save() {
+async function open(mode, item) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    setForm(mode, item ? await productRepository.get(item.id) : null)
+    await nextTick()
+    dialog.value.showModal()
+  } catch (failure) {
+    if (!accessFailure(failure)) error.value = failure.message
+  } finally { busy.value = false }
+}
+
+async function reloadForm() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const { item, mode } = panel.value
+    setForm(mode, await productRepository.get(item.id))
+  } catch (failure) {
+    if (!accessFailure(failure)) formError.value = failure.message
+  } finally { busy.value = false }
+}
+
+async function save() {
+  if (busy.value || conflict.value) return
   const { mode, item } = panel.value
   const data = form.value
+  busy.value = true
+  formError.value = ''
   try {
-    if (mode === 'create') productRepository.create(data)
-    if (mode === 'edit') productRepository.edit(item, data)
-    if (mode === 'stock') productRepository.setStock(item, data.stock)
-    if (mode === 'status') productRepository.setStatus(item, !item.active)
-    refresh()
+    if (mode === 'create') await productRepository.create(data)
+    if (mode === 'edit') await productRepository.edit(item, data)
+    if (mode === 'stock') await productRepository.setStock(item, data.stock)
+    if (mode === 'status') await productRepository.setStatus(item, !item.active)
     notice.value = { create: '商品已创建，当前为下架状态。', edit: '商品资料已保存。', stock: '盘点完成，库存已更新。', status: item?.active ? '商品已下架。' : '商品已上架。' }[mode]
     dialog.value.close()
+    await refresh()
   } catch (failure) {
-    formError.value = failure.message
-  }
+    if (accessFailure(failure)) return
+    conflict.value = failure.status === 409 && mode !== 'create'
+    formError.value = conflict.value
+      ? '商品已被更新。重新读取会替换当前表单内容，请核对后再提交。'
+      : failure.code === 'INVALID_CSRF_TOKEN' ? '安全令牌已清除，请重新提交。' : failure.message
+  } finally { busy.value = false }
 }
 
 function clearFilters() {
@@ -62,23 +150,37 @@ function clearFilters() {
 }
 
 function money(price) {
-  const [yuan, cents] = price.split('.')
+  if (price == null) return '—'
+  const [yuan, cents = '00'] = String(price).split('.')
   return '¥' + yuan.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + cents
 }
 </script>
 
 <template>
-  <div class="layout">
+  <main v-if="!user" class="login-page">
+    <form class="login-panel" @submit.prevent="resume(true)">
+      <div class="brand"><span class="mark" aria-hidden="true">山</span><b>见山商城</b></div>
+      <h1>商家登录</h1>
+      <p v-if="booting" role="status">正在检查登录状态…</p>
+      <template v-else>
+        <label>用户名<input v-model.trim="credentials.username" autocomplete="username" required maxlength="30"></label>
+        <label>密码<input v-model="credentials.password" type="password" autocomplete="current-password" required maxlength="64"></label>
+        <p v-if="authError" class="error" role="alert">{{ authError }}</p>
+        <button type="submit" class="primary" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
+      </template>
+    </form>
+  </main>
+  <div v-else class="layout">
     <aside class="sidebar">
       <div class="brand"><span class="mark" aria-hidden="true">山</span><div><b>见山商城</b><small>商家管理</small></div></div>
       <nav aria-label="工作台">
         <span class="nav-label">日常经营</span>
         <a href="./" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5M12 12v9M8 5.2l8 4.5"/></svg>商品管理</a>
       </nav>
-      <div class="demo"><span></span>本地演示环境</div>
+      
     </aside>
     <main>
-      <header class="topline"><span>工作台 <b>/</b> 商品管理</span><span class="mode">演示模式</span></header>
+      <header class="topline"><span>工作台 <b>/</b> 商品管理</span><button type="button" :disabled="busy" @click="logout">退出登录</button></header>
       <div class="workspace">
         <div class="page-head">
           <div><h1>商品管理</h1><p>维护商品资料、在售状态和实物库存。</p></div>
@@ -101,7 +203,8 @@ function money(price) {
               <button class="reset" type="button" :disabled="!keyword && !category && !status" @click="clearFilters">清除筛选</button>
             </div>
           </div>
-          <table v-if="rows.length">
+          <p v-if="loading" class="empty" role="status">正在加载商品…</p>
+          <table v-else-if="rows.length">
             <thead><tr><th scope="col">商品 / 编码</th><th scope="col">分类</th><th scope="col">售价</th><th scope="col">库存</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
             <tbody>
               <tr v-for="item in rows" :key="item.id">
@@ -115,14 +218,14 @@ function money(price) {
             </tbody>
           </table>
           <div v-else class="empty">没有符合条件的商品。</div>
-          <footer>显示 {{ rows.length }} 件商品 <span>·</span> 演示变更仅保存于此浏览器</footer>
+          <footer>显示 {{ rows.length }} 件商品</footer>
         </section>
       </div>
     </main>
     <Transition><div v-if="notice" class="notice" role="status"><span>{{ notice }}</span><button aria-label="关闭提示" @click="notice = ''">×</button></div></Transition>
-    <dialog ref="dialog" aria-labelledby="dialog-title" @click.self="$event.target.close()">
+    <dialog ref="dialog" aria-labelledby="dialog-title" @cancel="busy && $event.preventDefault()" @click.self="!busy && $event.target.close()">
       <form v-if="panel" class="editor" @submit.prevent="save">
-        <header><div><h2 id="dialog-title">{{ title }}</h2><p v-if="panel.item">{{ panel.item.name }} · {{ panel.item.code }}</p><p v-else>保存后为下架状态，可在列表中上架。</p></div><button type="button" class="close" aria-label="关闭" @click="dialog.close()">×</button></header>
+        <header><div><h2 id="dialog-title">{{ title }}</h2><p v-if="panel.item">{{ panel.item.name }} · {{ panel.item.code }}</p><p v-else>保存后为下架状态，可在列表中上架。</p></div><button type="button" class="close" aria-label="关闭" :disabled="busy" @click="dialog.close()">×</button></header>
         <div v-if="panel.mode === 'create' || panel.mode === 'edit'" class="fields">
           <label>商品编码<input v-model="form.code" required maxlength="255" :readonly="panel.mode === 'edit'"></label>
           <label>商品名称<input v-model="form.name" required maxlength="255"></label>
@@ -130,15 +233,16 @@ function money(price) {
           <label>售价（元）<input v-model="form.price" required inputmode="decimal" maxlength="39"></label>
           <label v-if="panel.mode === 'create'">初始库存<input v-model="form.stock" type="number" required min="0" max="2147483647" step="1"></label>
           <label>示例图片<select aria-label="示例图片" :value="demoImages.some(item => item.path === form.imageUrl) ? form.imageUrl : ''" @change="form.imageUrl = $event.target.value"><option value="">选择示例图片</option><option v-for="image in demoImages" :key="image.path" :value="image.path">{{ image.name }}</option></select></label>
-          <label class="wide">主图地址<input v-model="form.imageUrl" required maxlength="2048" placeholder="https://… 或 /products/…"></label>
-          <label class="wide">商品介绍<textarea v-model="form.description" rows="3" maxlength="5000"></textarea></label>
+          <label class="wide">主图地址<input v-model="form.imageUrl" required maxlength="255" placeholder="https://… 或 /products/…"></label>
+          <label class="wide">商品介绍<textarea v-model="form.description" rows="3" maxlength="1000"></textarea></label>
+          <label class="wide">商品卖点<textarea v-model="form.highlights" rows="2" maxlength="255"></textarea></label>
         </div>
         <div v-else-if="panel.mode === 'stock'" class="fields">
           <label class="wide">盘点后的库存<input v-model="form.stock" type="number" required min="0" max="2147483647" step="1"><small>当前库存 {{ panel.item.stock }} 件。提交值将替换当前库存。</small></label>
         </div>
         <p v-else>{{ panel.item.active ? '下架后商品将从公开目录隐藏。' : panel.item.stock ? '确认将这件商品标记为已上架？' : '当前库存为 0，上架后为缺货状态。' }}</p>
         <p v-if="formError" class="error" role="alert">{{ formError }}</p>
-        <footer><button type="button" @click="dialog.close()">取消</button><button class="primary" type="submit">{{ panel.mode === 'status' ? '确认' + title.slice(0, 2) : '保存' }}</button></footer>
+        <footer><button v-if="conflict" type="button" :disabled="busy" @click="reloadForm">重新读取</button><button type="button" :disabled="busy" @click="dialog.close()">取消</button><button class="primary" type="submit" :disabled="busy || conflict">{{ panel.mode === 'status' ? '确认' + title.slice(0, 2) : '保存' }}</button></footer>
       </form>
     </dialog>
   </div>

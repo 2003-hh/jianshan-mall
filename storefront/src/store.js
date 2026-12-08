@@ -104,7 +104,7 @@ export const useStore = defineStore('storefront', {
     add(product, quantity) {
       const line = this.cart.find(item => item.id === product.id)
       if (line) {
-        line.quantity = Math.min(99, line.quantity + quantity)
+        line.quantity = Math.min(99, product.stock, line.quantity + quantity)
       } else {
         this.cart.push({ ...product, quantity, selected: true })
       }

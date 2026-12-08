@@ -7,8 +7,7 @@ export function resetMallRequests() {
   csrfRequest = undefined
 }
 
-export async function mall(path, { method = 'GET', body } = {}) {
-  const { signal } = context
+export async function mall(path, { method = 'GET', body, signal = context.signal } = {}) {
   const headers = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET') {
@@ -20,7 +19,7 @@ export async function mall(path, { method = 'GET', body } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const result = await response.json().catch(() => null)
-  signal.throwIfAborted()
+  signal?.throwIfAborted()
   if (!response.ok || !result?.success) {
     throw Object.assign(new Error(result?.message || '商城服务暂时不可用。'), {
       status: response.status, code: result?.code,
@@ -49,3 +48,4 @@ export function mallError(error, fallback) {
   if (error.code === 'INVALID_CSRF_TOKEN') return '安全令牌已更新，请重试。'
   return error.status && error.status < 500 && error.code ? error.message : fallback
 }
+

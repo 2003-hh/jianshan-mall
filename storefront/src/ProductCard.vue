@@ -12,14 +12,14 @@ defineProps({
         <img
           :src="product.image"
           alt=""
-          :class="{ 'speaker-photo': product.id === 'portable-bluetooth-speaker' }"
+          :class="{ 'speaker-photo': product.image?.endsWith('/portable-bluetooth-speaker.png') }"
         >
       </span>
     </span>
     <h3 :title="product.name">
       {{ product.name }}<span v-if="detailArrow" class="detail-arrow" aria-hidden="true">→</span>
     </h3>
-    <strong>¥{{ product.price.toLocaleString() }}</strong>
+    <strong>¥{{ product.price.toLocaleString() }}</strong> <small v-if="product.purchasable === false">售罄</small>
   </RouterLink>
 </template>
 
