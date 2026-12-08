@@ -37,7 +37,7 @@ public class AccountService {
             throw new BusinessException(HttpStatus.CONFLICT, "USERNAME_TAKEN", "用户名已被使用");
         }
         accounts.insertProfile(userId, username);
-        return new UserSummary(userId, username, username);
+        return new UserSummary(userId, username, username, "CUSTOMER");
     }
 
     public UserSummary login(Credentials credentials) {
@@ -58,7 +58,7 @@ public class AccountService {
     }
 
     private static UserSummary summary(UserAccount account) {
-        return new UserSummary(account.userId(), account.username(), account.nickname());
+        return new UserSummary(account.userId(), account.username(), account.nickname(), account.roleCode());
     }
 
     private static boolean fitsBcrypt(String password) {

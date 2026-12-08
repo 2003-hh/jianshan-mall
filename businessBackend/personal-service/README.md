@@ -12,7 +12,7 @@
 | `GET /api/mall/auth/me` | 消费者会话 | 200，用户摘要 |
 | `POST /api/mall/auth/logout` | 消费者会话和 CSRF，无请求体 | 200，会话失效并清除 Cookie |
 
-用户摘要是 `{ userId, username, nickname }`。用户名去除首尾空格后为 1 至 30 个字符，唯一性比较忽略大小写。密码原样提交，最长 64 个字符且不超过 72 个 UTF-8 字节。
+用户摘要是 `{ userId, username, nickname, roleCode }`，其中 `roleCode` 为 `CUSTOMER` 或 `ADMIN`。公开注册始终创建 `CUSTOMER`。登录和 `/auth/me` 返回数据库当前角色，前端可据此选择入口。用户名去除首尾空格后为 1 至 30 个字符，唯一性比较忽略大小写。密码原样提交，最长 64 个字符且不超过 72 个 UTF-8 字节。
 
 1. 注册或登录前先调用 `GET /api/mall/auth/csrf`，把返回的 `token` 放进响应指定的 `headerName`（当前为 `X-CSRF-TOKEN`）再发送写请求。注册成功后可用同一个令牌登录。
 2. 登录成功后，用浏览器收到的会话 Cookie 再调用一次 `GET /api/mall/auth/csrf`。登录前的令牌已失效。后续的地址写请求和退出请求使用这个新令牌。

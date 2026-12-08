@@ -11,5 +11,7 @@ public interface ProductRepository {
 
     Optional<Product> findById(@Param("id") Long id);
 
+    Optional<Product> findHistoricalById(@Param("id") Long id);
+
     List<Product> findAll();
 }

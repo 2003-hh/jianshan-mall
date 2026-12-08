@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.product.repository.CategoryRepository">
+  <sql id="item">
+    c.id, c.name, c.version,
+    (SELECT COUNT(*) FROM product p WHERE p.category_id = c.id
+      OR (p.category_id IS NULL AND TRIM(p.category) = c.name)) AS product_count
+  </sql>
+  <sql id="filter">
+    <if test="keyword != null">WHERE LOCATE(#{keyword}, c.name) &gt; 0</if>
+  </sql>
+  <select id="list" resultType="com.teachdemo.product.dto.CategoryData$Item">
+    SELECT <include refid="item"/> FROM product_category c
+    <include refid="filter"/> ORDER BY c.id DESC LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM product_category c <include refid="filter"/>
+  </select>
+  <select id="find" resultType="com.teachdemo.product.dto.CategoryData$Item">
+    SELECT <include refid="item"/> FROM product_category c WHERE c.id = #{id}
+  </select>
+  <select id="findByName" resultType="com.teachdemo.product.dto.CategoryData$Item">
+    SELECT <include refid="item"/> FROM product_category c WHERE c.name = #{name}
+  </select>
+  <select id="shareById" resultType="com.teachdemo.product.dto.CategoryData$Selection">
+    SELECT id, name FROM product_category WHERE id = #{id} FOR SHARE
+  </select>
+  <select id="shareByName" resultType="com.teachdemo.product.dto.CategoryData$Selection">
+    SELECT id, name FROM product_category WHERE name = #{name} FOR SHARE
+  </select>
+  <select id="lock" resultType="com.teachdemo.product.dto.CategoryData$Item">
+    SELECT id, name, version, 0 AS product_count FROM product_category WHERE id = #{id} FOR UPDATE
+  </select>
+  <insert id="insert">
+    INSERT INTO product_category (name) VALUES (#{name})
+  </insert>
+  <update id="rename">
+    UPDATE product_category SET name = #{name}, version = version + 1
+    WHERE id = #{id} AND version = #{version}
+  </update>
+  <update id="syncProductNames">
+    UPDATE product SET category = #{name}, category_id = #{id}, version = version + 1, updated_at = CURRENT_TIMESTAMP(6)
+    WHERE category_id = #{id} OR (category_id IS NULL AND TRIM(category) = #{oldName})
+  </update>
+  <delete id="delete">
+    DELETE FROM product_category WHERE id = #{id} AND version = #{version}
+  </delete>
+</mapper>
