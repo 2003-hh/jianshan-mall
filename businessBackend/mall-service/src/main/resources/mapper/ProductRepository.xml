@@ -18,18 +18,24 @@
 
   <select id="findByNameContainingIgnoreCaseOrDescriptionContainingIgnoreCase" resultMap="row">
     SELECT * FROM `product`
-    WHERE LOCATE(LOWER(#{nameKeyword}), LOWER(`name`)) > 0 OR LOCATE(LOWER(#{descriptionKeyword}), LOWER(`description`)) > 0
+    WHERE deleted_at IS NULL
+      AND (LOCATE(LOWER(#{nameKeyword}), LOWER(`name`)) > 0 OR LOCATE(LOWER(#{descriptionKeyword}), LOWER(`description`)) > 0)
     ORDER BY id
   </select>
 
   <select id="findById" resultMap="row">
     SELECT * FROM `product`
-    WHERE id = #{id}
+    WHERE id = #{id} AND deleted_at IS NULL
     ORDER BY id
+  </select>
+
+  <select id="findHistoricalById" resultMap="row">
+    SELECT * FROM `product` WHERE id = #{id}
   </select>
 
   <select id="findAll" resultMap="row">
     SELECT * FROM `product`
+    WHERE deleted_at IS NULL
     ORDER BY id
   </select>
 

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.teachdemo.product.ProductRepository">
+<mapper namespace="com.teachdemo.product.repository.ProductRepository">
   <sql id="columns">
-    id, code, name, category, description, highlights, image_url, price, stock, active, version
+    id, code, name, category, description, highlights, image_url, price, stock, active, version, category_id
   </sql>
   <sql id="visible">
-    active = b'1' AND price &gt; 0 AND stock &gt;= 0
+    deleted_at IS NULL AND active = b'1' AND price &gt; 0 AND stock &gt;= 0
     AND TRIM(code) &lt;&gt; '' AND TRIM(name) &lt;&gt; ''
     AND TRIM(category) &lt;&gt; '' AND TRIM(image_url) &lt;&gt; ''
     AND (image_url REGEXP '^/products/[a-zA-Z0-9_.-]+$'
@@ -20,7 +20,7 @@
     <if test="q.minPrice != null">AND price &gt;= #{q.minPrice}</if>
     <if test="q.maxPrice != null">AND price &lt;= #{q.maxPrice}</if>
   </sql>
-  <select id="browse" resultType="com.teachdemo.product.ProductData$Row">
+  <select id="browse" resultType="com.teachdemo.product.entity.Product">
     SELECT <include refid="columns"/> FROM product <include refid="filters"/>
     ORDER BY
     <choose>
@@ -35,34 +35,70 @@
   <select id="categories" resultType="string">
     SELECT DISTINCT category FROM product WHERE <include refid="visible"/> ORDER BY category
   </select>
-  <select id="publicDetail" resultType="com.teachdemo.product.ProductData$Row">
+  <select id="publicDetail" resultType="com.teachdemo.product.entity.Product">
     SELECT <include refid="columns"/> FROM product WHERE id = #{id} AND <include refid="visible"/>
   </select>
-  <select id="adminList" resultType="com.teachdemo.product.ProductData$Row">
-    SELECT <include refid="columns"/> FROM product
-    <if test="active != null">WHERE COALESCE(active, b'0') = #{active}</if>
-    ORDER BY id DESC
+  <sql id="adminFilters">
+    <where>
+      deleted_at IS NULL
+      <if test="q.keyword != null">
+        AND (LOCATE(#{q.keyword}, name) &gt; 0 OR LOCATE(#{q.keyword}, code) &gt; 0)
+      </if>
+      <choose>
+        <when test="q.categoryId != null">AND category_id = #{q.categoryId}</when>
+        <when test="q.category != null">AND category = #{q.category}</when>
+      </choose>
+      <!-- Use BIT literals so MySQL never coerces the BIT column to a numeric JDBC boolean. -->
+      <if test="q.active != null">
+        <choose>
+          <when test="q.active">AND active = b'1'</when>
+          <otherwise>AND COALESCE(active, b'0') = b'0'</otherwise>
+        </choose>
+      </if>
+    </where>
+  </sql>
+  <select id="adminList" resultType="com.teachdemo.product.entity.Product">
+    SELECT <include refid="columns"/> FROM product <include refid="adminFilters"/>
+    ORDER BY id DESC LIMIT #{q.size} OFFSET #{q.offset}
   </select>
-  <select id="adminDetail" resultType="com.teachdemo.product.ProductData$Row">
-    SELECT <include refid="columns"/> FROM product WHERE id = #{id}
+  <select id="adminCount" resultType="long">
+    SELECT COUNT(*) FROM product <include refid="adminFilters"/>
+  </select>
+  <select id="adminStats" resultType="com.teachdemo.product.dto.ProductViews$Stats">
+    SELECT COUNT(*) AS total,
+           COUNT(CASE WHEN active = b'1' THEN 1 END) AS active,
+           COUNT(CASE WHEN COALESCE(active, b'0') = b'0' THEN 1 END) AS inactive,
+           COUNT(CASE WHEN active = b'1' AND stock = 0 THEN 1 END) AS sold_out
+    FROM product WHERE deleted_at IS NULL
+  </select>
+  <select id="adminCategories" resultType="string">
+    SELECT name FROM product_category ORDER BY name
+  </select>
+  <select id="adminDetail" resultType="com.teachdemo.product.entity.Product">
+    SELECT <include refid="columns"/> FROM product WHERE id = #{id} AND deleted_at IS NULL
   </select>
   <insert id="create" useGeneratedKeys="true" keyProperty="row.id" keyColumn="id">
-    INSERT INTO product (code, name, category, description, highlights, image_url, price, stock, active, created_at, updated_at)
-    VALUES (#{row.data.code}, #{row.data.name}, #{row.data.category}, #{row.data.description}, #{row.data.highlights},
+    INSERT INTO product (code, name, category, category_id, description, highlights, image_url, price, stock, active, created_at, updated_at)
+    VALUES (#{row.data.code}, #{row.data.name}, #{row.data.category}, #{row.data.categoryId}, #{row.data.description}, #{row.data.highlights},
       #{row.data.imageUrl}, #{row.data.price}, #{row.data.stock}, b'0', CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))
   </insert>
   <update id="edit">
-    UPDATE product SET name = #{details.name}, category = #{details.category}, description = #{details.description},
+    UPDATE product SET name = #{details.name}, category = #{details.category}, category_id = #{details.categoryId},
+      description = #{details.description},
       highlights = COALESCE(#{details.highlights}, highlights), image_url = #{details.imageUrl}, price = #{details.price},
       version = version + 1, updated_at = CURRENT_TIMESTAMP(6)
-    WHERE id = #{id} AND version = #{details.version}
+    WHERE id = #{id} AND version = #{details.version} AND deleted_at IS NULL
   </update>
   <update id="status">
     UPDATE product SET active = #{change.active}, version = version + 1, updated_at = CURRENT_TIMESTAMP(6)
-    WHERE id = #{id} AND version = #{change.version}
+    WHERE id = #{id} AND version = #{change.version} AND deleted_at IS NULL
   </update>
   <update id="stock">
     UPDATE product SET stock = #{change.stock}, version = version + 1, updated_at = CURRENT_TIMESTAMP(6)
-    WHERE id = #{id} AND version = #{change.version}
+    WHERE id = #{id} AND version = #{change.version} AND deleted_at IS NULL
+  </update>
+  <update id="delete">
+    UPDATE product SET deleted_at = CURRENT_TIMESTAMP(6), version = version + 1, updated_at = CURRENT_TIMESTAMP(6)
+    WHERE id = #{id} AND version = #{version} AND deleted_at IS NULL AND COALESCE(active, b'0') = b'0'
   </update>
 </mapper>

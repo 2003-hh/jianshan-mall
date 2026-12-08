@@ -24,4 +24,4 @@ spring:
 mybatis:
   mapper-locations: classpath:/mapper/*.xml
 product:
-  consumer-session-url: ${PRODUCT_CONSUMER_SESSION_URL:http://127.0.0.1:8081/api/mall/auth/me}
+  admin-session-url: ${PRODUCT_ADMIN_SESSION_URL:http://127.0.0.1:8083/internal/product-admin/session}

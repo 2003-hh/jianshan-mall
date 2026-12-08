@@ -1,10 +1,19 @@
 package com.teachdemo.product;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.hamcrest.Matchers.hasItem;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+import jakarta.servlet.http.Cookie;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.teachdemo.product.security.AdminSessionVerifier;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.UUID;
@@ -16,16 +25,6 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.mock.web.MockHttpSession;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.AuthorityUtils;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.security.web.csrf.CsrfToken;
-import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
-import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -40,13 +39,22 @@ class ProductIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper json;
+    @MockitoBean AdminSessionVerifier verifier;
 
     @Test
     void publishingCatalogAndConcurrentInventoryUseSameProductRows() throws Exception {
+        when(verifier.verify(any())).thenAnswer(invocation -> {
+            jakarta.servlet.http.HttpServletRequest request = invocation.getArgument(0);
+            return request.getCookies() == null ? AdminSessionVerifier.Access.UNAUTHORIZED : AdminSessionVerifier.Access.ALLOWED;
+        });
         String marker = "QA-" + UUID.randomUUID();
+        var initial = json.readTree(mvc.perform(asAdmin(get(ADMIN))).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.page").value(1)).andExpect(jsonPath("$.data.size").value(10))
+            .andReturn().getResponse().getContentAsString()).path("data").path("stats");
         Map<String, Object> body = Map.of("code", marker, "name", marker, "category", marker,
             "price", 26.50, "stock", 1, "imageUrl", "/products/noise-cancelling-earbuds.png");
         try {
+            jdbc.update("INSERT INTO product_category (name) VALUES (?)", marker);
             mvc.perform(post(ADMIN).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
                 .andExpect(status().isUnauthorized());
             mvc.perform(asAdmin(post(ADMIN).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body))))
@@ -57,6 +65,11 @@ class ProductIntegrationTest {
             String detail = PUBLIC + "/" + id;
             String admin = ADMIN + "/" + id;
             mvc.perform(asAdmin(get(admin))).andExpect(status().isOk()).andExpect(jsonPath("$.data.active").value(false));
+            mvc.perform(asAdmin(get(ADMIN).param("active", "true").param("category", marker)))
+                .andExpect(jsonPath("$.data.items").isEmpty()).andExpect(jsonPath("$.data.total").value(0))
+                .andExpect(jsonPath("$.data.stats.total").value(initial.path("total").asInt() + 1))
+                .andExpect(jsonPath("$.data.stats.inactive").value(initial.path("inactive").asInt() + 1))
+                .andExpect(jsonPath("$.data.categories", hasItem(marker)));
             mvc.perform(get(detail)).andExpect(status().isNotFound());
             mvc.perform(asAdmin(put(admin + "/status").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"active\":true,\"version\":0}"))).andExpect(status().isOk());
@@ -75,6 +88,30 @@ class ProductIntegrationTest {
             mvc.perform(asAdmin(post(ADMIN).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(secondProduct)))).andExpect(status().isCreated());
             long secondId = jdbc.queryForObject("SELECT id FROM product WHERE code = ?", Long.class, marker + "-second");
+            JsonNode all = adminPage(get(ADMIN));
+            assertTrue(all.path("stats").path("active").asLong() > 0);
+            assertTrue(all.path("stats").path("inactive").asLong() > 0);
+            assertStatusPages(true, all.path("stats").path("active").asLong());
+            assertStatusPages(false, all.path("stats").path("inactive").asLong());
+            mvc.perform(asAdmin(get(ADMIN).param("keyword", marker).param("category", marker).param("active", "true")))
+                .andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].id").value(id))
+                .andExpect(jsonPath("$.data.items[0].active").value(true));
+            mvc.perform(asAdmin(get(ADMIN).param("keyword", marker).param("category", marker).param("active", "false")))
+                .andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].id").value(secondId))
+                .andExpect(jsonPath("$.data.items[0].active").value(false));
+            mvc.perform(asAdmin(get(ADMIN).param("category", marker).param("size", "1")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.items[0].id").value(secondId));
+            mvc.perform(asAdmin(get(ADMIN).param("category", marker).param("size", "1").param("page", "2")))
+                .andExpect(jsonPath("$.data.items[0].id").value(id));
+            mvc.perform(asAdmin(get(ADMIN).param("keyword", marker + "-second").param("active", "false")))
+                .andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].id").value(secondId))
+                .andExpect(jsonPath("$.data.categories").isArray()).andExpect(jsonPath("$.data.stats.total").isNumber());
+            mvc.perform(asAdmin(get(ADMIN).param("category", marker).param("page", "99")))
+                .andExpect(jsonPath("$.data.total").value(2)).andExpect(jsonPath("$.data.items").isEmpty());
+            mvc.perform(asAdmin(get(ADMIN).param("size", "101"))).andExpect(status().isBadRequest());
+            mvc.perform(asAdmin(get(ADMIN).param("page", "0"))).andExpect(status().isBadRequest());
+            mvc.perform(asAdmin(get(ADMIN).param("active", "invalid"))).andExpect(status().isBadRequest());
             mvc.perform(asAdmin(put(ADMIN + "/" + secondId + "/status").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"active\":true,\"version\":0}"))).andExpect(status().isOk());
             mvc.perform(get(PUBLIC).param("category", marker).param("sort", "priceDesc").param("size", "1"))
@@ -92,12 +129,25 @@ class ProductIntegrationTest {
                 executor.shutdownNow();
             }
             mvc.perform(get(detail)).andExpect(status().isOk()).andExpect(jsonPath("$.data.purchasable").value(false));
+            mvc.perform(asAdmin(delete(admin).param("version", "3")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PRODUCT_STILL_ACTIVE"));
+            mvc.perform(asAdmin(get(ADMIN).param("keyword", marker + "-second")))
+                .andExpect(jsonPath("$.data.stats.active").value(initial.path("active").asInt() + 2))
+                .andExpect(jsonPath("$.data.stats.soldOut").value(initial.path("soldOut").asInt() + 1));
             mvc.perform(asAdmin(put(admin + "/status").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"active\":false,\"version\":3}"))).andExpect(status().isOk());
             mvc.perform(get(detail)).andExpect(status().isNotFound());
+            mvc.perform(asAdmin(delete(admin).param("version", "3")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+            mvc.perform(asAdmin(delete(admin).param("version", "4"))).andExpect(status().isNoContent());
+            mvc.perform(asAdmin(get(admin))).andExpect(status().isNotFound());
+            mvc.perform(asAdmin(delete(admin).param("version", "5"))).andExpect(status().isNotFound());
+            assertEquals(5, jdbc.queryForObject(
+                "SELECT version FROM product WHERE id = ? AND deleted_at IS NOT NULL", Integer.class, id));
             mvc.perform(get(PUBLIC).param("minPrice", "2").param("maxPrice", "1")).andExpect(status().isBadRequest());
         } finally {
             jdbc.update("DELETE FROM product WHERE code IN (?, ?)", marker, marker + "-second");
+            jdbc.update("DELETE FROM product_category WHERE name = ?", marker);
         }
     }
 
@@ -106,21 +156,26 @@ class ProductIntegrationTest {
             .content("{\"stock\":0,\"version\":" + version + "}"))).andReturn().getResponse().getStatus();
     }
 
-    private MockHttpServletRequestBuilder asAdmin(MockHttpServletRequestBuilder builder) {
-        MockHttpSession session = new MockHttpSession();
-        var context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-            "test-admin", null, AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
-        session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
+    private JsonNode adminPage(MockHttpServletRequestBuilder request) throws Exception {
+        return json.readTree(mvc.perform(asAdmin(request)).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString()).path("data");
+    }
 
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setSession(session);
-        var csrf = new HttpSessionCsrfTokenRepository();
-        var token = csrf.generateToken(request);
-        var response = new MockHttpServletResponse();
-        csrf.saveToken(token, request, response);
-        new XorCsrfTokenRequestAttributeHandler().handle(request, response, () -> token);
-        var masked = (CsrfToken) request.getAttribute(CsrfToken.class.getName());
-        return builder.session(session).header(masked.getHeaderName(), masked.getToken());
+    private void assertStatusPages(boolean active, long expected) throws Exception {
+        long seen = 0;
+        for (int page = 1; (page - 1L) * 100 < expected; page++) {
+            JsonNode data = adminPage(get(ADMIN).param("active", Boolean.toString(active))
+                .param("page", Integer.toString(page)).param("size", "100"));
+            assertEquals(expected, data.path("total").asLong());
+            for (JsonNode item : data.path("items")) {
+                assertEquals(active, item.path("active").asBoolean(false));
+                seen++;
+            }
+        }
+        assertEquals(expected, seen);
+    }
+
+    private MockHttpServletRequestBuilder asAdmin(MockHttpServletRequestBuilder builder) {
+        return builder.cookie(new Cookie("MALL_SESSION", "mock-session"));
     }
 }

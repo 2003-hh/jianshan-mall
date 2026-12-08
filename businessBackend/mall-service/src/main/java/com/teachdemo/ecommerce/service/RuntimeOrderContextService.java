@@ -79,7 +79,7 @@ public class RuntimeOrderContextService {
     private RuntimeOrderItemSummaryResponse toRuntimeItem(OrderItem item) {
         Boolean returnable = item.getProductId() == null
             ? null
-            : productRepository.findById(item.getProductId())
+            : productRepository.findHistoricalById(item.getProductId())
                 .map(product -> product.getReturnable())
                 .orElse(null);
         return new RuntimeOrderItemSummaryResponse(item.getProductName(), item.getQuantity(), returnable);

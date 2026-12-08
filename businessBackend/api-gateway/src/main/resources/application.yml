@@ -21,7 +21,7 @@ spring:
               order: -2
               uri: ${PRODUCT_ROUTE_URI:lb://product-service}
               predicates:
-                - Path=/api/mall/products,/api/mall/products/**,/api/mall/product-categories,/api/admin/products,/api/admin/products/**
+                - Path=/api/mall/products,/api/mall/products/**,/api/mall/product-categories,/api/admin/products,/api/admin/products/**,/api/admin/product-categories,/api/admin/product-categories/**
             - id: personal
               order: -1
               uri: ${PERSONAL_ROUTE_URI:lb://personal-service}

@@ -52,6 +52,16 @@ CREATE TABLE `order_item` (
   KEY `fk_order_item_order_header` (`order_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE `product_category` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `name` varchar(255) NOT NULL,
+  `version` bigint NOT NULL DEFAULT 0,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_product_category_name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE `product` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `active` bit(1) DEFAULT NULL,
@@ -69,8 +79,11 @@ CREATE TABLE `product` (
   `stock` int DEFAULT NULL,
   `updated_at` datetime(6) DEFAULT NULL,
   `version` bigint NOT NULL DEFAULT 0,
+  `category_id` bigint DEFAULT NULL,
+  `deleted_at` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `UKh3w5r1mx6d0e5c6um32dgyjej` (`code`)
+  UNIQUE KEY `UKh3w5r1mx6d0e5c6um32dgyjej` (`code`),
+  CONSTRAINT `fk_product_category` FOREIGN KEY (`category_id`) REFERENCES `product_category` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `product_promotion` (
@@ -115,17 +128,28 @@ ALTER TABLE order_item ADD CONSTRAINT fk_order_item_order FOREIGN KEY (order_id)
 CREATE INDEX idx_orders_user_created ON order_header (user_id, created_at);
 CREATE INDEX idx_after_sale_order_user ON after_sale_request (order_no, user_id);
 
+CREATE TABLE `role` (
+  `role_id` smallint unsigned NOT NULL,
+  `role_code` varchar(32) NOT NULL,
+  PRIMARY KEY (`role_id`),
+  UNIQUE KEY `uk_role_code` (`role_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+INSERT INTO `role` (`role_id`, `role_code`) VALUES (0, 'CUSTOMER'), (1, 'ADMIN');
+
 CREATE TABLE `user_account` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `user_id` varchar(255) NOT NULL,
   `username` varchar(30) COLLATE utf8mb4_0900_as_ci NOT NULL,
   `password_hash` varchar(255) NOT NULL,
   `status` varchar(16) COLLATE utf8mb4_0900_as_cs NOT NULL DEFAULT 'ACTIVE',
+  `role_id` smallint unsigned NOT NULL DEFAULT 0,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_user_account_user_id` (`user_id`),
   UNIQUE KEY `uk_user_account_username` (`username`),
+  CONSTRAINT `fk_user_account_role` FOREIGN KEY (`role_id`) REFERENCES `role` (`role_id`),
   CONSTRAINT `chk_user_account_status` CHECK (`status` IN ('ACTIVE', 'DISABLED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 

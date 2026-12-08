@@ -2,9 +2,10 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.teachdemo.personal.repository.UserAccountRepository">
   <sql id="accountWithProfile">
-    SELECT a.user_id, a.username, a.password_hash, a.status, p.nickname
+    SELECT a.user_id, a.username, a.password_hash, a.status, p.nickname, r.role_code
     FROM user_account a
     LEFT JOIN user_profile p ON p.user_id = a.user_id
+    JOIN `role` r ON r.role_id = a.role_id
   </sql>
 
   <select id="findByUsername" resultType="com.teachdemo.personal.entity.UserAccount">
@@ -26,8 +27,8 @@
   </select>
 
   <insert id="insertAccount">
-    INSERT INTO user_account (user_id, username, password_hash)
-    VALUES (#{userId}, #{username}, #{passwordHash})
+    INSERT INTO user_account (user_id, username, password_hash, role_id)
+    VALUES (#{userId}, #{username}, #{passwordHash}, 0)
   </insert>
 
   <insert id="insertProfile">
