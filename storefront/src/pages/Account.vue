@@ -150,6 +150,13 @@ async function signOut() {
   }
 }
 
+const checkoutReturn = computed(() => {
+  const target = returnTarget(router, route.query.next)
+  if (!target) return null
+  const location = router.resolve(target)
+  return location.name === 'checkout' ? location : null
+})
+
 async function save() {
   if (busy.value || loading.value || loadError.value || addressMissing.value) return
   const body = { name: form.name.trim(), phone: form.phone.trim(), region: form.region.trim(), street: form.street.trim() }
@@ -159,7 +166,7 @@ async function save() {
   }
   const source = route.fullPath
   const id = route.params.id
-  const checkout = route.query.next === '/checkout'
+  const checkout = checkoutReturn.value
   busy.value = true
   error.text = ''
   try {
@@ -168,7 +175,7 @@ async function save() {
       body: id ? body : { ...body, primary: form.primary },
     })
     if (route.fullPath === source) {
-      await router.replace(checkout ? { name: 'checkout', query: { addressId: address.id } } : '/addresses')
+      await router.replace(checkout ? { name: 'checkout', query: { ...checkout.query, addressId: address.id } } : '/addresses')
     }
   } catch (failure) {
     if (route.fullPath !== source || failure.name === 'AbortError') return
@@ -372,7 +379,7 @@ async function updateAddress(id, remove) {
         <div class="actions">
           <button class="btn" :disabled="busy">保存地址</button>
           <RouterLink
-            :to="route.query.next === '/checkout' ? '/checkout' : '/addresses'"
+            :to="checkoutReturn?.fullPath || '/addresses'"
             class="btn outline"
           >
             取消

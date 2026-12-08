@@ -2,22 +2,21 @@ import { defineStore } from 'pinia'
 import { clearCsrf, mall, mallCsrf, resetMallRequests } from './mallApi.js'
 
 let sessionProbe
+let cartRequest = 0
 
 export const useStore = defineStore('storefront', {
   state: () => ({
-    cart: [],
+    cartPage: null,
     addresses: [],
     orders: [],
     cases: [],
     user: null,
     sessionState: 'unknown',
     pendingPurchase: null,
-    purchase: null,
   }),
 
   getters: {
-    cartCount: state => state.cart.reduce((sum, item) => sum + item.quantity, 0),
-    selected: state => state.cart.filter(item => item.selected),
+    cartCount: state => state.cartPage?.summary.totalQuantity ?? 0,
     address: state => state.addresses.find(item => item.primary) || state.addresses[0],
   },
 
@@ -25,6 +24,7 @@ export const useStore = defineStore('storefront', {
     setSession(user, { keepIntent = false } = {}) {
       const pending = keepIntent ? this.pendingPurchase : null
       if (this.user?.userId !== user?.userId) {
+        cartRequest++
         resetMallRequests()
         sessionProbe = undefined
         this.$reset()
@@ -71,6 +71,7 @@ export const useStore = defineStore('storefront', {
 
     async signOut() {
       await this.privateRequest('/auth/logout', { method: 'POST' })
+      cartRequest++
       resetMallRequests()
       sessionProbe = undefined
       this.$reset()
@@ -101,31 +102,44 @@ export const useStore = defineStore('storefront', {
       return pending
     },
 
-    add(product, quantity) {
-      const line = this.cart.find(item => item.id === product.id)
-      if (line) {
-        line.quantity = Math.min(99, product.stock, line.quantity + quantity)
-      } else {
-        this.cart.push({ ...product, quantity, selected: true })
+    async loadCart(page = 1) {
+      const request = ++cartRequest
+      const data = await this.privateRequest('/cart/items?page=' + page + '&size=10')
+      if (request !== cartRequest) return
+      this.cartPage = data
+      return data
+    },
+
+    async cartLine(productId) {
+      try {
+        return await this.privateRequest('/cart/items/' + productId)
+      } catch (error) {
+        if (error.code === 'CART_ITEM_NOT_FOUND') return null
+        throw error
       }
     },
 
-    submit(address) {
-      const lines = this.purchase ? [this.purchase] : this.selected
-      if (!lines.length) return
+    putCartLine(productId, quantity, line) {
+      return this.privateRequest('/cart/items/' + productId, {
+        method: 'PUT', body: line ? { id: line.id, version: line.version, quantity } : { quantity },
+      })
+    },
 
-      const order = {
-        id: 'DEMO-' + Date.now().toString(36).toUpperCase(),
-        lines: lines.map(item => ({ ...item })),
-        total: lines.reduce((n, item) => n + item.price * item.quantity, 0),
-        status: '待付款',
-        address: { ...address },
+    async addToCart(productId, quantity) {
+      const existing = await this.cartLine(productId)
+      const target = (existing?.quantity ?? 0) + quantity
+      if (target > 99) throw Object.assign(new Error(), { code: 'CART_QUANTITY_LIMIT' })
+      try {
+        await this.putCartLine(productId, target, existing)
+      } catch (error) {
+        if (error.code !== 'VERSION_CONFLICT') throw error
+        const actual = await this.cartLine(productId)
+        if (actual?.quantity !== target) {
+          await this.loadCart().catch(() => {})
+          throw error
+        }
       }
-
-      this.orders.unshift(order)
-      if (!this.purchase) this.cart = this.cart.filter(item => !item.selected)
-      this.purchase = null
-      return order
+      await this.loadCart().catch(() => {})
     },
 
   },
