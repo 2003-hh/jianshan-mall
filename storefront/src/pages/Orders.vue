@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AccountSidebar from '../AccountSidebar.vue'
+import ShipmentDetails from '../ShipmentDetails.vue'
+import { shipmentStages, localOrderTime } from '../shipmentUi.js'
 import PaymentControls from '../PaymentControls.vue'
 import { forgetPayment, hasPaymentMarker, latestPayment, paymentMarkerChanged, resolvePaymentAction, trackPayment } from '../paymentReturn.js'
 import Breadcrumbs from '../Breadcrumbs.vue'
@@ -20,6 +22,10 @@ const busy = ref(false)
 const error = ref('')
 const cancelError = ref('')
 const cancellation = ref(null)
+const receiptDialog = ref(null)
+const showShipment = computed(() => route.name === 'logistics' || Boolean(order.value?.trackingNo || order.value?.shippedAt || order.value?.shipmentStage))
+const receiptError = ref('')
+const confirming = ref(false)
 const returningOrder = ref('')
 const currentPaymentOrder = ref(null)
 const paymentError = ref('')
@@ -94,6 +100,8 @@ watch([() => route.name, () => route.params.id, () => route.query.status, () => 
   order.value = null
   cancelError.value = ''
   cancellation.value?.close()
+  receiptError.value = ''
+  receiptDialog.value?.close()
   const userId = store.user?.userId
   const accountChanged = prior?.length && prior[3] !== userId
   if (accountChanged) result.value = null
@@ -102,6 +110,53 @@ watch([() => route.name, () => route.params.id, () => route.query.status, () => 
   void load()
   if (returningOrder.value) void refreshPayment()
 }, { immediate: true })
+
+watch(
+  [() => order.value?.orderNo, () => order.value?.receiptDueAt, () => order.value?.status],
+  ([number, due, status], _, onCleanup) => {
+    if (!due || status !== 'SHIPPED') return
+    const deadline = Date.parse(due)
+    if (!Number.isFinite(deadline)) return
+    let remaining = 12
+    let timerId
+    let active = true
+    function schedule() {
+      if (!active || !remaining || order.value?.orderNo !== number || order.value?.status !== 'SHIPPED') return
+      const wait = deadline - Date.now()
+      timerId = setTimeout(async () => {
+        if (Date.now() >= deadline) {
+          remaining--
+          await load(false)
+        }
+        schedule()
+      }, Math.min(2147483647, wait > 0 ? wait + 1000 : 5000))
+    }
+    onCleanup(() => { active = false; clearTimeout(timerId) })
+    schedule()
+  },
+)
+
+async function confirmReceipt() {
+  if (confirming.value || !order.value?.canConfirmReceipt) return
+  const number = order.value.orderNo
+  const userId = store.user?.userId
+  confirming.value = true
+  receiptError.value = ''
+  try {
+    await store.privateRequest('/orders/' + encodeURIComponent(number) + '/confirm-receipt', { method: 'POST' })
+  } catch (failure) {
+    if (route.params.id === number && store.user?.userId === userId && failure.name !== 'AbortError') {
+      receiptError.value = failure.status === 409 ? '当前状态已变化，请核对最新订单。'
+        : mallError(failure, '暂时无法确认收货结果，请刷新后查看。')
+    }
+  } finally {
+    confirming.value = false
+    if (route.params.id === number && store.user?.userId === userId) {
+      receiptDialog.value?.close()
+      await load(false)
+    }
+  }
+}
 
 function resetPayment() {
   clearTimeout(timer)
@@ -266,6 +321,7 @@ async function cancelOrder() {
           <p v-if="!result?.items.length" class="empty">当前状态下没有订单。</p>
           <div v-for="item in visibleOrders" :key="item.orderNo" class="order-row">
             <div class="order-meta"><small>订单号　{{ item.orderNo }}</small><span class="order-status">{{ statusLabel(item.status) }}</span></div>
+            <p v-if="item.shipmentStage" class="shipment-preview">模拟物流 · {{ shipmentStages[item.shipmentStage] || item.shipmentStage }}</p>
             <div class="line-item">
               <b class="grow">{{ item.items?.[0]?.name || item.createdAt?.replace('T', ' ') || '商城订单' }}</b>
               <strong>¥{{ item.payable }}</strong>
@@ -297,10 +353,20 @@ async function cancelOrder() {
           <p v-else-if="order.status === 'CLOSING'">取消正在处理，可稍后刷新。</p>
           <p v-else-if="order.status === 'CREATE_FAILED'">订单创建失败。{{ order.failureCode ? tradeReason(order.failureCode, '请重新选购。') : '请重新选购。' }}</p>
           <p v-if="order.expiresAt && order.status === 'PENDING_PAYMENT'">付款期限　{{ order.expiresAt.replace('T', ' ') }}</p>
-          <p v-if="route.name === 'logistics'">物流信息将在履约模块接入后展示。</p>
+          <p v-if="(order.shipmentStage || order.trackingNo) && route.name === 'order'">
+            {{ order.shipmentStage ? '模拟物流 · ' + (shipmentStages[order.shipmentStage] || order.shipmentStage) : '运单号 ' + order.trackingNo }}
+          </p>
+          <p v-if="order.signedAt">
+            {{ order.status === 'SHIPPED' ? '已签收，待确认收货' : '物流签收' }}　{{ localOrderTime(order.signedAt) }}
+          </p>
+          <p v-if="order.receiptDueAt && !order.receiptConfirmedAt">预计自动确认　{{ localOrderTime(order.receiptDueAt) }}</p>
+          <p v-if="order.receiptConfirmedAt">确认收货　{{ localOrderTime(order.receiptConfirmedAt) }}（{{ order.receiptSource === 'SYSTEM' ? '系统自动确认' : '买家确认' }}）</p>
+          <RouterLink v-if="route.name === 'order' && (order.trackingNo || order.shippedAt || ['SHIPPED', 'DELIVERED', 'COMPLETED'].includes(order.status))"
+            :to="{ name: 'logistics', params: { id: order.orderNo } }">查看物流　→</RouterLink>
           <button v-if="['CREATING', 'CLOSING'].includes(order.status)" class="btn outline" @click="load">刷新进度</button>
         </section>
-        <section class="panel">
+        <ShipmentDetails v-if="showShipment" :key="order.orderNo" :order="order" :compact="route.name !== 'logistics'" @refresh-order="load(false)" />
+        <section v-if="route.name !== 'logistics'" class="panel">
           <h3>商品清单</h3>
           <div v-for="line in order.items" :key="line.productId" class="line-item">
             <img v-if="line.imageUrl" :src="line.imageUrl" alt="">
@@ -319,11 +385,23 @@ async function cancelOrder() {
         <PaymentControls v-if="route.name === 'order'" :action="action" :activity="activity" :paid="paid"
           :error="paymentError" :busy="busy" :can-check="canCheck" :unavailable="action === 'NONE' && order.status === 'PENDING_PAYMENT'"
           @pay="runPayment('start')" @check="refreshPayment" />
+        <p v-if="receiptError" role="alert">{{ receiptError }}</p>
+        <button v-if="order.canConfirmReceipt" class="btn wide" :disabled="confirming" @click="receiptDialog.showModal()">确认收货</button>
         <p v-if="cancelError" role="alert">{{ cancelError }}</p>
         <button v-if="order.canCancel" class="btn outline" :disabled="busy || !!activity" @click="cancellation.showModal()">取消订单</button>
       </aside>
     </div>
   </template>
+  <dialog ref="receiptDialog" class="photo-dialog order-cancel-dialog" aria-labelledby="receipt-title" @cancel="confirming && $event.preventDefault()">
+    <div class="panel stack">
+      <h2 id="receipt-title">确认收到商品？</h2>
+      <p>请核对包裹和商品后确认。本次确认会完成订单。</p>
+      <div class="actions">
+        <button class="btn outline" :disabled="confirming" autofocus @click="receiptDialog.close()">暂不确认</button>
+        <button class="btn" :disabled="confirming" @click="confirmReceipt">{{ confirming ? '正在确认…' : '确认已收到' }}</button>
+      </div>
+    </div>
+  </dialog>
   <dialog ref="cancellation" class="photo-dialog order-cancel-dialog" aria-labelledby="cancel-title" @cancel="busy && $event.preventDefault()">
     <div class="panel stack">
       <h2 id="cancel-title">取消这笔订单？</h2>

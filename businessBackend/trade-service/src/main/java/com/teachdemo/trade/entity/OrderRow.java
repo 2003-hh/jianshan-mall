@@ -9,4 +9,6 @@ public record OrderRow(long id, String orderNo, String userId, String status, St
                        String recipientRegion, String recipientStreet, LocalDateTime createdAt,
                        LocalDateTime updatedAt, LocalDateTime paidAt, LocalDateTime expiresAt,
                        LocalDateTime cancelledAt, String closeReason, String failureCode, long version,
-                       LocalDateTime paymentStartedAt) {}
+                       LocalDateTime paymentStartedAt, String logisticsNo, LocalDateTime shippedAt,
+                       LocalDateTime deliveredAt, LocalDateTime receiptDueAt, LocalDateTime receiptConfirmedAt,
+                       String receiptSource, String shipmentStage, boolean fulfillmentBlocked) {}

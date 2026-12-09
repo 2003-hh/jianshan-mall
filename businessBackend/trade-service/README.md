@@ -133,3 +133,30 @@ JSON 成功响应采用 `{success:true,code:"OK",message:"success",data:…}`。
 未登录返回 401，CSRF 校验失败返回 403，非本人或订单不存在返回 404 `ORDER_NOT_FOUND`。首次发起遇到过期或状态不可支付时返回 409 `ORDER_STATE_CONFLICT`。沙箱未配置或签发失败为 503 `PAYMENT_UNAVAILABLE`；签发失败后，页面可调用查单接口读取已保留的支付号和确认状态。
 
 当前本机沙箱没有可达的公网通知地址，服务通过主动查单验签，再在同一事务内登记支付单和待发货订单。已发起支付的订单继续受取消保护；渠道关单和确认关闭后释放库存仍待接入。
+
+## 发货、物流与收货
+
+经网关调用。买家使用本人会话，商家接口需要管理员权限，POST 和 PATCH 带登录后取得的 CSRF 请求头。使用模拟物流，承运商代码为 `SF`（顺丰速运）或 `STO`（申通快递）。
+
+| 方法和路径 | 请求体 | `data` |
+| --- | --- | --- |
+| `POST /api/admin/orders/{orderNo}/shipment` | `{"carrierCode":"SF"}` | 运单视图。同一承运商重试返回原单。 |
+| `GET /api/admin/orders/{orderNo}/shipment` | 无 | 运单视图 |
+| `POST /api/admin/orders/{orderNo}/shipment/advance` | `{"version":0}` | 推进一步后的运单视图 |
+| `PATCH /api/admin/orders/{orderNo}/shipment/simulation` | `{"autoEnabled":false,"version":1}` | 更新后的运单视图 |
+| `GET /api/mall/orders/{orderNo}/shipment` | 无 | 本人运单视图 |
+| `POST /api/mall/orders/{orderNo}/confirm-receipt` | 无 | 更新后的订单详情，重复确认返回首次确认结果。 |
+
+运单视图包含 `orderNo,orderStatus,simulated,carrierCode,trackingNo,stage,version,autoEnabled,nextStepAt,signedAt,shippedAt,receiptDueAt,receiptConfirmedAt,receiptSource,simulationControlsEnabled,events`。未知字段省略，事件按路线顺序排列，形如 `{"stepNo":1,"stage":"WAITING_PICKUP","description":"等待揽收","source":"SHIPMENT","occurredAt":"2026-12-09T07:00:00Z"}`。事件来源为 `SHIPMENT`、`MANUAL` 或 `AUTO`。节点依次为 `WAITING_PICKUP`（等待揽收）、`PICKED_UP`（已揽收）、`IN_TRANSIT`（运输中）、`OUT_FOR_DELIVERY`（派送中）、`SIGNED`（已签收）。
+
+未发货的买家查询示例（`data`）：
+
+```json
+{"orderNo":"JM-EXAMPLE","orderStatus":"PAID_PENDING_SHIPMENT","simulated":false,"simulationControlsEnabled":false,"events":[]}
+```
+
+订单列表与详情新增 `shipmentStage,trackingNo,shippedAt,signedAt,receiptDueAt,receiptConfirmedAt,receiptSource,canShip,canConfirmReceipt`。商家响应提供发货权限，买家响应提供确认收货权限。空运单按订单状态显示「等待商家发货」，有历史运单号或发货时间时展示已有字段和「暂无详细轨迹」。历史演示单提供只读展示。新订单完成状态为 `COMPLETED`，该筛选也包含历史 `DELIVERED`。签收后，尚未确认收货的订单仍处于 `SHIPPED`，确认来源为 `BUYER` 或 `SYSTEM`。签收满 10 天自动确认，买家发货后可提前确认，所有时间是 ISO 8601。前端到期后刷新订单详情即可。
+
+401 表示无会话，403 表示权限、CSRF 或模拟开关限制，404 表示订单不存在或不属于当前买家。无效输入为 400 `INVALID_INPUT`。409 `SHIPMENT_VERSION_CONFLICT` 后重读运单，`ORDER_STATE_CONFLICT` 表示当前订单或运单状态不支持此操作，`SHIPMENT_CARRIER_CONFLICT` 表示已有其他承运商运单，`FULFILLMENT_BLOCKED` 表示有退款或支付异常待处理。
+
+已有库执行 [add-order-fulfillment.sql](../database/add-order-fulfillment.sql)，重启 `trade-service`。默认每站 60 秒，签收到自动确认 864000 秒，可通过 `TRADE_SHIPMENT_STEP_SECONDS`、`TRADE_RECEIPT_CONFIRM_SECONDS` 配置。演示可把后者设为 120。模拟手动控制通过 `TRADE_SHIPMENT_CONTROLS_ENABLED=true` 显式开启。

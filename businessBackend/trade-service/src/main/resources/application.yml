@@ -29,6 +29,10 @@ trade:
   product-facts-url: ${TRADE_PRODUCT_FACTS_URL:http://127.0.0.1:8084/internal/trade/products}
   order-payment-minutes: ${TRADE_ORDER_PAYMENT_MINUTES:30}
   order-recovery-delay-ms: ${TRADE_ORDER_RECOVERY_DELAY_MS:5000}
+  fulfillment:
+    step-seconds: ${TRADE_SHIPMENT_STEP_SECONDS:60}
+    receipt-seconds: ${TRADE_RECEIPT_CONFIRM_SECONDS:864000}
+    controls-enabled: ${TRADE_SHIPMENT_CONTROLS_ENABLED:false}
   alipay:
     enabled: ${TRADE_ALIPAY_ENABLED:false}
     app-id: ${TRADE_ALIPAY_APP_ID:}

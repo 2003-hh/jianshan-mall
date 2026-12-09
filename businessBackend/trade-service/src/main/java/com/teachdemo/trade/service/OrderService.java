@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderService {
     private static final Logger LOGGER = LoggerFactory.getLogger(OrderService.class);
     private static final Set<String> STATES = Set.of("CREATING", "CREATE_FAILED", "PENDING_PAYMENT", "CLOSING",
-        "CANCELLED", "PAID_PENDING_SHIPMENT", "SHIPPED", "DELIVERED");
+        "CANCELLED", "PAID_PENDING_SHIPMENT", "SHIPPED", "DELIVERED", "COMPLETED");
     private static final ZoneId LEGACY_ZONE = ZoneId.of("Asia/Shanghai");
     private final OrderRepository orders;
     private final OrderStore store;
@@ -90,17 +90,21 @@ public class OrderService {
     }
 
     public View adminDetail(String number) {
-        return describe(find(null, number), true, false);
+        return describe(find(null, number), true, true);
     }
 
-    public View describe(OrderRow row, boolean detail, boolean mask) {
+    public View describe(OrderRow row, boolean detail, boolean admin) {
         List<Line> items = detail ? orders.items(row.id()).stream().map(OrderService::line).toList() : null;
-        Address address = detail ? address(row) : mask ? maskedAddress(row) : null;
+        Address address = detail ? address(row) : admin ? maskedAddress(row) : null;
         return new View(row.orderNo(), displayState(row.status()), row.paymentStatus(), row.source(),
             money(row.subtotal()), money(row.freight()), money(row.totalAmount()), address, items,
             timestamp(row, row.createdAt()), timestamp(row, row.updatedAt()), timestamp(row, row.paidAt()),
             timestamp(row, row.expiresAt()), timestamp(row, row.cancelledAt()), row.closeReason(), row.failureCode(),
-            row.version(), canCancel(row), alipay.enabled() && payable(row));
+            row.version(), canCancel(row), alipay.enabled() && payable(row), row.shipmentStage(), row.logisticsNo(),
+            timestamp(row, row.shippedAt()), timestamp(row, row.deliveredAt()), timestamp(row, row.receiptDueAt()),
+            timestamp(row, row.receiptConfirmedAt()), row.receiptSource(),
+            admin && ShipmentService.shippable(row) && !row.fulfillmentBlocked(),
+            !admin && ShipmentService.confirmable(row));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -235,7 +239,7 @@ public class OrderService {
         return new Address(null, name.substring(0, name.offsetByCodePoints(0, 1)) + "*", masked, null, null);
     }
 
-    private static String displayState(String status) {
+    static String displayState(String status) {
         if ("PENDING_SHIPMENT".equals(status)) return "PAID_PENDING_SHIPMENT";
         if ("CANCELED".equals(status)) return "CANCELLED";
         return status;
@@ -245,7 +249,7 @@ public class OrderService {
         return value == null ? null : CartPricing.money(value);
     }
 
-    private static Instant timestamp(OrderRow row, LocalDateTime value) {
+    static Instant timestamp(OrderRow row, LocalDateTime value) {
         return value == null ? null : value.atZone(row.source() == null ? LEGACY_ZONE : ZoneOffset.UTC).toInstant();
     }
 }

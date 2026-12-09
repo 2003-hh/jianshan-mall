@@ -17,7 +17,8 @@ CREATE TABLE `after_sale_request` (
   `user_confirmed` bit(1) DEFAULT NULL,
   `user_id` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `UK31de4o88qgik8b0s5k0ao2ump` (`request_id`)
+  UNIQUE KEY `UK31de4o88qgik8b0s5k0ao2ump` (`request_id`),
+  KEY idx_after_sale_order (order_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `order_header` (
@@ -54,6 +55,9 @@ CREATE TABLE `order_header` (
   `failure_code` VARCHAR(64) DEFAULT NULL,
   `next_action_at` DATETIME(6) DEFAULT NULL,
   `payment_started_at` DATETIME(6) DEFAULT NULL,
+  `receipt_due_at` DATETIME(6) DEFAULT NULL,
+  `receipt_confirmed_at` DATETIME(6) DEFAULT NULL,
+  `receipt_source` VARCHAR(16) DEFAULT NULL,
   `version` BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `UK6far9r5vfw0lhiwxuqlfstsj2` (`order_no`),
@@ -61,7 +65,8 @@ CREATE TABLE `order_header` (
   KEY idx_order_user_id (user_id,id),
   KEY idx_order_status_id (status,id),
   KEY idx_order_status_expires (status,expires_at),
-  KEY idx_order_status_action (status,next_action_at)
+  KEY idx_order_status_action (status,next_action_at),
+  KEY idx_order_receipt_due (status,receipt_due_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `order_item` (
@@ -102,6 +107,38 @@ CREATE TABLE payment_transaction (
   KEY idx_payment_order (order_id, id),
   KEY idx_payment_recovery (status, next_query_at),
   CONSTRAINT fk_payment_order FOREIGN KEY (order_id) REFERENCES order_header (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE order_shipment (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  order_id BIGINT NOT NULL,
+  tracking_no VARCHAR(64) NOT NULL,
+  carrier_code VARCHAR(16) NOT NULL,
+  stage VARCHAR(24) NOT NULL,
+  version BIGINT NOT NULL DEFAULT 0,
+  auto_enabled BOOLEAN NOT NULL,
+  next_step_at DATETIME(6) DEFAULT NULL,
+  signed_at DATETIME(6) DEFAULT NULL,
+  created_at DATETIME(6) NOT NULL,
+  updated_at DATETIME(6) NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_shipment_order (order_id),
+  UNIQUE KEY uk_shipment_tracking (tracking_no),
+  KEY idx_shipment_next_step (auto_enabled,next_step_at),
+  CONSTRAINT fk_shipment_order FOREIGN KEY (order_id) REFERENCES order_header (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE shipment_event (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  shipment_id BIGINT NOT NULL,
+  step_no SMALLINT NOT NULL,
+  stage VARCHAR(24) NOT NULL,
+  description VARCHAR(255) NOT NULL,
+  source VARCHAR(16) NOT NULL,
+  occurred_at DATETIME(6) NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_shipment_event_step (shipment_id,step_no),
+  CONSTRAINT fk_shipment_event_shipment FOREIGN KEY (shipment_id) REFERENCES order_shipment (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `product_category` (

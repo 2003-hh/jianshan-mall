@@ -5,7 +5,10 @@
     id, order_no, user_id, status, payment_status, source, request_digest, subtotal, freight, total_amount,
     address_id, COALESCE(recipient_name,customer_name) AS recipient_name, recipient_phone, recipient_region,
     recipient_street, created_at, updated_at, paid_at, expires_at, cancelled_at, close_reason, failure_code,
-    version, payment_started_at
+    version, payment_started_at, logistics_no, shipped_at, delivered_at, receipt_due_at,
+    receipt_confirmed_at, receipt_source,
+    (SELECT stage FROM order_shipment WHERE order_id=order_header.id) AS shipment_stage,
+    <include refid="com.teachdemo.trade.repository.ShipmentRepository.blocked"/> AS fulfillment_blocked
   </sql>
   <sql id="filters">
     <where>
@@ -18,6 +21,9 @@
           </when>
           <when test="q.status == 'CANCELLED'">
             AND status IN ('CANCELLED','CANCELED')
+          </when>
+          <when test="q.status == 'COMPLETED'">
+            AND status IN ('COMPLETED','DELIVERED')
           </when>
           <otherwise>AND status = #{q.status}</otherwise>
         </choose>

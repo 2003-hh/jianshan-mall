@@ -21,7 +21,10 @@ public final class OrderData {
     public record View(String orderNo, String status, String paymentStatus, String source, String subtotal,
                        String freight, String payable, Address address, List<Line> items, Instant createdAt,
                        Instant updatedAt, Instant paidAt, Instant expiresAt, Instant cancelledAt,
-                       String closeReason, String failureCode, long version, boolean canCancel, boolean canPay) {}
+                       String closeReason, String failureCode, long version, boolean canCancel, boolean canPay,
+                       String shipmentStage, String trackingNo, Instant shippedAt, Instant signedAt,
+                       Instant receiptDueAt, Instant receiptConfirmedAt, String receiptSource,
+                       boolean canShip, boolean canConfirmReceipt) {}
     public record Page(List<View> items, long total, int page, int size) {}
     public record Submission(OrderRow order, boolean created) {}
 }

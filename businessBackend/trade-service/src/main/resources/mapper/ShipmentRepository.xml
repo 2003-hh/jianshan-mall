@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.trade.repository.ShipmentRepository">
+  <sql id="blocked">
+    (EXISTS (SELECT 1 FROM after_sale_request r WHERE r.order_no=order_header.order_no
+      AND r.request_type='REFUND' AND (r.status IS NULL OR r.status NOT IN
+      ('REJECTED','DENIED','CANCELLED','CANCELED','CLOSED','WITHDRAWN')))
+    OR EXISTS (SELECT 1 FROM payment_transaction p WHERE p.order_id=order_header.id
+      AND p.last_error_code IN ('CHANNEL_DATA_MISMATCH','CHANNEL_TRADE_NO_CONFLICT','CHANNEL_CLOSED_AFTER_PAYMENT')))
+  </sql>
+  <sql id="columns">id,tracking_no,carrier_code,stage,version,auto_enabled,next_step_at</sql>
+  <select id="byOrder" resultType="com.teachdemo.trade.entity.ShipmentRow">
+    SELECT <include refid="columns"/> FROM order_shipment WHERE order_id=#{orderId}
+  </select>
+  <select id="lockByOrder" resultType="com.teachdemo.trade.entity.ShipmentRow">
+    SELECT <include refid="columns"/> FROM order_shipment WHERE order_id=#{orderId} FOR UPDATE
+  </select>
+  <select id="events" resultType="com.teachdemo.trade.entity.ShipmentRow$Event">
+    SELECT step_no,stage,description,source,occurred_at FROM shipment_event WHERE shipment_id=#{id} ORDER BY step_no
+  </select>
+  <select id="due" resultType="com.teachdemo.trade.entity.ShipmentRow$Due">
+    SELECT o.order_no,s.version FROM order_shipment s JOIN order_header o ON o.id=s.order_id
+    WHERE s.auto_enabled=TRUE AND s.next_step_at &lt;= UTC_TIMESTAMP(6)
+      AND o.status IN ('SHIPPED','COMPLETED')
+    ORDER BY s.next_step_at,s.id LIMIT 30
+  </select>
+  <select id="dueReceipts" resultType="string">
+    SELECT order_no FROM order_header WHERE status='SHIPPED' AND source IS NOT NULL
+      AND payment_status='PAID' AND receipt_due_at &lt;= UTC_TIMESTAMP(6)
+    ORDER BY receipt_due_at,id LIMIT 30
+  </select>
+  <select id="now" resultType="java.time.LocalDateTime">SELECT UTC_TIMESTAMP(6)</select>
+  <insert id="insert">
+    INSERT INTO order_shipment(order_id,tracking_no,carrier_code,stage,auto_enabled,next_step_at,created_at,updated_at)
+    VALUES (#{orderId},#{trackingNo},#{carrierCode},'WAITING_PICKUP',TRUE,#{next},#{now},#{now})
+  </insert>
+  <insert id="insertEvent">
+    INSERT INTO shipment_event(shipment_id,step_no,stage,description,source,occurred_at)
+    VALUES (#{id},#{step},#{stage},#{description},#{source},#{now})
+  </insert>
+  <update id="move">
+    UPDATE order_shipment
+    SET stage=#{stage},next_step_at=#{next},updated_at=#{now},version=version+1
+    <if test="stage.name() == 'SIGNED'">,signed_at=#{now},auto_enabled=FALSE</if>
+    WHERE id=#{id} AND version=#{version} AND stage&lt;&gt;'SIGNED'
+    <if test="automatic">AND auto_enabled=TRUE AND next_step_at &lt;= #{now}</if>
+  </update>
+  <update id="simulation">
+    UPDATE order_shipment SET auto_enabled=#{enabled},next_step_at=#{next},updated_at=#{now},version=version+1
+    WHERE id=#{id} AND version=#{version} AND stage&lt;&gt;'SIGNED'
+  </update>
+  <update id="shipOrder">
+    UPDATE order_header SET status='SHIPPED', fulfillment_status='SHIPPED',logistics_no=#{trackingNo},
+      shipped_at=#{now},updated_at=#{now},version=version+1
+    WHERE id=#{id} AND status IN ('PAID_PENDING_SHIPMENT','PENDING_SHIPMENT') AND payment_status='PAID'
+      AND source IS NOT NULL AND shipped_at IS NULL AND logistics_no IS NULL
+      AND NOT <include refid="blocked"/>
+  </update>
+  <update id="signOrder">
+    UPDATE order_header SET fulfillment_status='DELIVERED',delivered_at=#{now},updated_at=#{now},version=version+1,
+      receipt_due_at=CASE WHEN status='SHIPPED' THEN #{due} ELSE receipt_due_at END
+    WHERE id=#{id} AND status IN ('SHIPPED','COMPLETED') AND delivered_at IS NULL
+  </update>
+  <update id="confirmReceipt">
+    UPDATE order_header SET status='COMPLETED',receipt_confirmed_at=#{now},receipt_source=#{source},
+      updated_at=#{now},version=version+1
+    WHERE id=#{id} AND status='SHIPPED' AND payment_status='PAID' AND receipt_confirmed_at IS NULL
+      AND source IS NOT NULL
+    <if test="source == 'SYSTEM'">AND receipt_due_at &lt;= #{now}</if>
+  </update>
+</mapper>

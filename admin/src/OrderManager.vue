@@ -1,9 +1,10 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import ShipmentPanel from './ShipmentPanel.vue'
 import { adminOrderRequest } from './adminApi.js'
 
 const emit = defineEmits(['access-error'])
-const names = { CREATING: '创建中', CREATE_FAILED: '创建失败', PENDING_PAYMENT: '待付款', CLOSING: '取消处理中', CANCELLED: '已取消', PAID_PENDING_SHIPMENT: '待发货' }
+const names = { CREATING: '创建中', CREATE_FAILED: '创建失败', PENDING_PAYMENT: '待付款', CLOSING: '取消处理中', CANCELLED: '已取消', PAID_PENDING_SHIPMENT: '待发货', SHIPPED: '待收货', COMPLETED: '已完成' }
 const orderNo = ref('')
 const status = ref('')
 const page = ref(1)
@@ -45,6 +46,16 @@ async function load() {
     else error.value = failure.status === 404 ? '未找到订单。' : '暂时无法读取订单，请重试。'
   } finally {
     if (requestId === id) loading.value = false
+  }
+}
+
+async function refreshOrder() {
+  const id = requestId
+  try {
+    const data = await adminOrderRequest('/' + encodeURIComponent(viewingOrder.value))
+    if (id === requestId) detail.value = data
+  } catch (failure) {
+    if (id === requestId && [401, 403].includes(failure.status)) emit('access-error', failure)
   }
 }
 
@@ -121,6 +132,7 @@ function turn(target) {
             <td data-label="单价">¥{{ line.unitPrice }}</td><td data-label="小计">¥{{ line.lineSubtotal }}</td>
           </tr></tbody>
         </table>
+        <ShipmentPanel :key="detail.orderNo" :order="detail" @changed="refreshOrder" @access-error="emit('access-error', $event)" />
       </template>
     </section>
   </div>
