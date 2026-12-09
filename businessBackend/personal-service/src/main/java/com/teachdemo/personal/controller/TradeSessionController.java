@@ -33,15 +33,15 @@ class TradeSessionController {
             presented.getBytes(StandardCharsets.UTF_8))) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         }
-        accounts.currentUser(userId);
+        var account = accounts.currentUser(userId);
         AddressResponse address = null;
         if (includeAddress) {
             address = addressId == null
                 ? addresses.list(userId).stream().filter(AddressResponse::primary).findFirst().orElse(null)
                 : addresses.get(userId, addressId);
         }
-        return new Session(userId, address);
+        return new Session(userId, address, account.roleCode());
     }
 
-    record Session(String userId, AddressResponse address) {}
+    record Session(String userId, AddressResponse address, String roleCode) {}
 }

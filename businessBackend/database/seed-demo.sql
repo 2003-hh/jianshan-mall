@@ -8,7 +8,7 @@ INSERT INTO `after_sale_request` VALUES (1,NULL,NULL,'2026-06-09 10:00:00.000000
 (3,NULL,'AP-1003','2026-04-24 08:40:00.000000','审批拒绝，不满足补偿条件。','SO20260423100000007-a1000007','物流异常导致延迟','AS-1002','compensation','rejected','2026-04-24 09:20:00.000000',b'1','U1003'),
 (4,NULL,NULL,'2026-04-25 09:00:00.000000','请补充商品外观和包装配件照片。','SO20260418092000003-a1000003','退货材料不完整，等待补充照片','AS-1003','return','need_more_info','2026-04-25 09:20:00.000000',b'1','U1001');
 
-INSERT INTO `order_header` VALUES (1,b'1','2026-06-01 09:00:00.000000','张三',NULL,NULL,b'0',NULL,'SO20260601090000008-a1000008',NULL,'PAID',NULL,NULL,'PAID_PENDING_SHIPMENT',599.00,'U1001'),
+INSERT INTO `order_header` (id,cancel_allowed,created_at,customer_name,delivered_at,fulfillment_status,has_after_sale_request,logistics_no,order_no,paid_at,payment_status,remark,shipped_at,status,total_amount,user_id) VALUES (1,b'1','2026-06-01 09:00:00.000000','张三',NULL,NULL,b'0',NULL,'SO20260601090000008-a1000008',NULL,'PAID',NULL,NULL,'PAID_PENDING_SHIPMENT',599.00,'U1001'),
 (2,b'0','2026-06-02 10:30:00.000000','张三',NULL,NULL,b'1',NULL,'SO20260602103000009-a1000009',NULL,'PAID',NULL,'2026-06-02 15:00:00.000000','SHIPPED',199.00,'U1001'),
 (3,b'0','2026-06-03 11:00:00.000000','张三','2026-06-03 18:20:00.000000',NULL,b'0',NULL,'SO20260603110000010-a1000010',NULL,'PAID',NULL,'2026-06-03 16:00:00.000000','DELIVERED',599.00,'U1001'),
 (4,b'0','2026-05-25 09:30:00.000000','张三','2026-05-25 18:40:00.000000',NULL,b'0',NULL,'SO20260525093000011-a1000011',NULL,'PAID',NULL,'2026-05-25 12:00:00.000000','DELIVERED',199.00,'U1001'),
@@ -71,7 +71,7 @@ INSERT INTO `user_profile` VALUES (1,'gold','13800001001','张三','low','U1001'
 (2,'silver','13800001002','李四','low','U1002'),
 (3,'normal','13800001003','王五','medium','U1003');
 
-INSERT INTO `order_item` VALUES (1,1,'降噪蓝牙耳机',1,599.00,1),
+INSERT INTO `order_item` (id,product_id,product_name,quantity,unit_price,order_id) VALUES (1,1,'降噪蓝牙耳机',1,599.00,1),
 (2,2,'65W GaN 快充充电器',1,199.00,2),
 (3,1,'降噪蓝牙耳机',1,599.00,3),
 (4,2,'65W GaN 快充充电器',1,199.00,4),

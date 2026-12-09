@@ -29,7 +29,9 @@ class TradeSecurity {
     @Bean
     SecurityFilterChain security(HttpSecurity http, UpstreamClient upstream, ObjectMapper json) throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
-        var trade = new OrRequestMatcher(paths.matcher("/api/mall/cart/**"), paths.matcher("/api/mall/checkout/preview"));
+        var admin = paths.matcher("/api/admin/orders/**");
+        var trade = new OrRequestMatcher(paths.matcher("/api/mall/cart/**"), paths.matcher("/api/mall/checkout/preview"),
+            paths.matcher("/api/mall/orders/**"), admin);
         http.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .requestCache(cache -> cache.disable()).formLogin(form -> form.disable()).httpBasic(basic -> basic.disable())
             .logout(logout -> logout.disable())
@@ -44,9 +46,12 @@ class TradeSecurity {
                 @Override
                 protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
                     throws ServletException, IOException {
-                    String user;
+                    com.teachdemo.trade.dto.TradeData.Session session;
                     try {
-                        user = upstream.authenticate(request, CsrfFilter.DEFAULT_CSRF_MATCHER.matches(request));
+                        session = upstream.authenticate(request, CsrfFilter.DEFAULT_CSRF_MATCHER.matches(request));
+                        if (admin.matches(request) && !"ADMIN".equals(session.roleCode())) {
+                            throw new TradeException(org.springframework.http.HttpStatus.FORBIDDEN, "FORBIDDEN", "需要管理员权限");
+                        }
                     } catch (TradeException ex) {
                         response.setStatus(ex.status().value());
                         response.setContentType("application/json");
@@ -56,13 +61,15 @@ class TradeSecurity {
                     }
                     var context = SecurityContextHolder.createEmptyContext();
                     context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                        user, null, AuthorityUtils.createAuthorityList("ROLE_CONSUMER")));
+                        session.userId(), null, AuthorityUtils.createAuthorityList(
+                            admin.matches(request) ? "ROLE_ADMIN" : "ROLE_CONSUMER")));
                     SecurityContextHolder.setContext(context);
                     chain.doFilter(request, response);
                 }
             }, AuthorizationFilter.class)
             .authorizeHttpRequests(auth -> auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers("/actuator/health").permitAll()
+                .requestMatchers(admin).hasRole("ADMIN")
                 .requestMatchers(trade).hasRole("CONSUMER").anyRequest().denyAll());
         return http.build();
     }

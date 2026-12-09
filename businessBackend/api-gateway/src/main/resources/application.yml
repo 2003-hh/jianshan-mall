@@ -21,7 +21,7 @@ spring:
               order: -3
               uri: ${TRADE_ROUTE_URI:lb://trade-service}
               predicates:
-                - Path=/api/mall/cart/**,/api/mall/checkout/preview
+                - Path=/api/mall/cart/**,/api/mall/checkout/preview,/api/mall/orders,/api/mall/orders/**,/api/admin/orders,/api/admin/orders/**
             - id: product
               order: -2
               uri: ${PRODUCT_ROUTE_URI:lb://product-service}

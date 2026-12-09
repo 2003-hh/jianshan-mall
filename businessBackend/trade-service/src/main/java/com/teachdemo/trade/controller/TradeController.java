@@ -6,15 +6,10 @@ import com.teachdemo.trade.dto.ApiResponse;
 import com.teachdemo.trade.dto.TradeData.*;
 import com.teachdemo.trade.service.CartService;
 import com.teachdemo.trade.service.CheckoutService;
-import com.teachdemo.trade.service.TradeException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestController
 @RequestMapping("/api/mall")
@@ -62,13 +57,4 @@ class TradeController {
         return ok(checkout.preview(user, input, request));
     }
 
-    @ExceptionHandler(TradeException.class)
-    ResponseEntity<ApiResponse<Void>> tradeError(TradeException ex) {
-        return ResponseEntity.status(ex.status()).body(ApiResponse.error(ex.code(), ex.getMessage()));
-    }
-
-    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
-        MissingServletRequestParameterException.class})
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    ApiResponse<Void> invalid() { return ApiResponse.error("INVALID_INPUT", "请求参数格式无效"); }
 }

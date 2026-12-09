@@ -35,9 +35,9 @@ class TradeProductController {
         var found = products.tradeFacts(ids).stream().collect(Collectors.toMap(TradeProductFact::productId, Function.identity()));
         return ids.stream().distinct().map(id -> {
             var fact = found.get(id);
-            if (fact == null) return new TradeProductFact(id, null, null, null, null, "PRODUCT_NOT_FOUND");
+            if (fact == null) return new TradeProductFact(id, null, null, null, null, null, "PRODUCT_NOT_FOUND");
             if ("PRODUCT_DELETED".equals(fact.unavailableReason())) {
-                return new TradeProductFact(id, null, null, null, null, "PRODUCT_DELETED");
+                return new TradeProductFact(id, null, null, null, null, null, "PRODUCT_DELETED");
             }
             return fact;
         }).toList();

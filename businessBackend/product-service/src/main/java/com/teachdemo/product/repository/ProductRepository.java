@@ -21,6 +21,7 @@ public interface ProductRepository {
     List<String> categories();
     Product publicDetail(@Param("id") long id);
     List<TradeProductFact> tradeFacts(@Param("ids") List<Long> ids);
+    List<TradeProductFact> lockTradeFacts(@Param("ids") List<Long> ids);
     List<Product> adminList(@Param("q") AdminQuery query);
     long adminCount(@Param("q") AdminQuery query);
     Stats adminStats();

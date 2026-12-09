@@ -3,6 +3,8 @@ package com.teachdemo.trade.client;
 import com.teachdemo.trade.dto.TradeData.Address;
 import com.teachdemo.trade.dto.TradeData.ProductFact;
 import com.teachdemo.trade.dto.TradeData.Session;
+import com.teachdemo.trade.dto.OrderData.StockLine;
+import com.teachdemo.trade.dto.OrderData.StockResult;
 import com.teachdemo.trade.service.TradeException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -48,8 +50,22 @@ public class UpstreamClient {
         http = RestClient.builder().requestFactory(factory).build();
     }
 
-    public String authenticate(HttpServletRequest request, boolean write) {
-        return session(cookie(request), write, request.getHeader(CSRF_HEADER), false, null).userId();
+    public Session authenticate(HttpServletRequest request, boolean write) {
+        return session(cookie(request), write, request.getHeader(CSRF_HEADER), false, null);
+    }
+
+    public StockResult stock(String orderNo, List<StockLine> lines, boolean release) {
+        URI url = factsUrl.resolve("stock/" + orderNo + (release ? "/release" : "/reserve"));
+        try {
+            return http.post().uri(url).header(TOKEN_HEADER, internalToken()).body(lines).exchange((req, response) -> {
+                if (response.getStatusCode().value() != 200) throw unavailable();
+                StockResult result = response.bodyTo(StockResult.class);
+                if (result == null || result.status() == null) throw unavailable();
+                return result;
+            });
+        } catch (RestClientException ex) {
+            throw upstreamFailure(ex);
+        }
     }
 
     public Address address(HttpServletRequest request, String user, Long id) {

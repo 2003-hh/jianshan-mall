@@ -27,3 +27,12 @@ mybatis:
 trade:
   personal-session-url: ${TRADE_PERSONAL_SESSION_URL:http://127.0.0.1:8083/internal/trade/session}
   product-facts-url: ${TRADE_PRODUCT_FACTS_URL:http://127.0.0.1:8084/internal/trade/products}
+  order-payment-minutes: ${TRADE_ORDER_PAYMENT_MINUTES:30}
+  order-recovery-delay-ms: ${TRADE_ORDER_RECOVERY_DELAY_MS:5000}
+  alipay:
+    enabled: ${TRADE_ALIPAY_ENABLED:false}
+    app-id: ${TRADE_ALIPAY_APP_ID:}
+    seller-id: ${TRADE_ALIPAY_SELLER_ID:}
+    private-key-path: ${TRADE_ALIPAY_PRIVATE_KEY_PATH:}
+    public-key: ${TRADE_ALIPAY_PUBLIC_KEY:}
+    return-url: ${TRADE_ALIPAY_RETURN_URL:http://127.0.0.1:5174/orders}

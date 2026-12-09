@@ -12,13 +12,19 @@ import org.springframework.stereotype.Service;
 public class CheckoutService {
     private final CartService cart;
     private final UpstreamClient upstream;
+    private final CheckoutTokens tokens;
 
-    public CheckoutService(CartService cart, UpstreamClient upstream) {
+    public CheckoutService(CartService cart, UpstreamClient upstream, CheckoutTokens tokens) {
         this.cart = cart;
         this.upstream = upstream;
+        this.tokens = tokens;
     }
 
     public Preview preview(String user, PreviewRequest input, HttpServletRequest request) {
+        return tokens.issue(user, quote(user, input, request));
+    }
+
+    Preview quote(String user, PreviewRequest input, HttpServletRequest request) {
         if (input.mode() == null) throw TradeException.invalid("结算模式必填");
         if (input.addressId() != null) CartService.checkId(input.addressId());
         List<Line> lines;
@@ -41,6 +47,8 @@ public class CheckoutService {
         if (address == null) blockers.add("ADDRESS_REQUIRED");
         String subtotal = CartPricing.money(lines.stream().filter(Line::purchasable)
             .map(line -> new BigDecimal(line.lineSubtotal())).reduce(BigDecimal.ZERO, BigDecimal::add));
-        return new Preview(input.mode(), lines, address, subtotal, CartPricing.ZERO, subtotal, blockers.isEmpty(), blockers);
+        if (new BigDecimal(subtotal).precision() > 38) throw TradeException.invalid("订单金额超出可处理范围");
+        return new Preview(input.mode(), lines, address, subtotal, CartPricing.ZERO, subtotal, blockers.isEmpty(), blockers,
+            null, null);
     }
 }

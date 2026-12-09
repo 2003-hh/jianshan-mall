@@ -46,3 +46,5 @@ export const auth = {
 }
 export const adminProductRequest = (suffix = '', method, body) => request('/api/admin/products' + suffix, method, body)
 export const adminCategoryRequest = (suffix = '', method, body) => request('/api/admin/product-categories' + suffix, method, body)
+
+export const adminOrderRequest = (suffix = '') => request('/api/admin/orders' + suffix)

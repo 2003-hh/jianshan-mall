@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useStore } from '../store'
 import Breadcrumbs from '../Breadcrumbs.vue'
 import { mallError } from '../mallApi'
+import { pendingOrder, savePendingOrder, checkoutIntent } from '../orderApi.js'
 import { tradeError, tradeReason } from '../tradeUi.js'
 
 const route = useRoute()
@@ -13,12 +14,10 @@ const store = useStore()
 const titles = {
   cart: '购物车',
   checkout: '确认订单',
-  payment: '收银台',
-  result: '支付结果',
 }
 
 const steps = ['购物车', '确认订单', '支付', '完成']
-const stepIndexes = { cart: 0, checkout: 1, payment: 2 }
+const stepIndexes = { cart: 0, checkout: 1 }
 
 const page = ref(1)
 const loading = ref(true)
@@ -37,7 +36,10 @@ const lines = computed(() => isCart.value ? store.cartPage?.items ?? [] : previe
 const summary = computed(() => store.cartPage?.summary)
 const lastPage = computed(() => Math.max(1, Math.ceil((store.cartPage?.total ?? 0) / 10)))
 const allSelected = computed(() => summary.value?.totalQuantity > 0 && summary.value.selectedQuantity === summary.value.totalQuantity)
-const order = computed(() => store.orders.find(item => item.id === route.params.id))
+const attempt = ref(pendingOrder(store.user?.userId))
+const submitting = ref(false)
+const submitMessage = ref('')
+watch(() => store.user?.userId, id => { attempt.value = pendingOrder(id) })
 const address = computed(() => preview.value?.address)
 const addressTarget = computed(() => ({ name: 'address', query: { next: route.fullPath } }))
 
@@ -55,17 +57,11 @@ async function loadTrade() {
         if (result.total) return await loadTrade()
       }
     } else if (route.name === 'checkout') {
-      const body = { mode: buyNow.value ? 'BUY_NOW' : 'CART' }
-      if (buyNow.value) {
-        body.productId = Number(route.query.productId)
-        body.quantity = Number(route.query.quantity)
-        if (!Number.isSafeInteger(body.productId) || body.productId <= 0 ||
-            !Number.isInteger(body.quantity) || body.quantity < 1 || body.quantity > 99) {
-          requestError.value = '购买信息不完整，请回商品页重新选择。'
-          return
-        }
+      const body = checkoutIntent(route.query)
+      if (!body) {
+        requestError.value = '购买信息不完整，请回商品页重新选择。'
+        return
       }
-      if (route.query.addressId) body.addressId = Number(route.query.addressId)
       const data = await store.privateRequest('/checkout/preview', { method: 'POST', body })
       if (id === requestId) preview.value = data
     }
@@ -150,31 +146,62 @@ function removeLine(line) {
   return mutate(() => store.privateRequest('/cart/items/' + line.id + '?version=' + line.version, { method: 'DELETE' }))
 }
 
-const status = computed(() => {
-  if (order.value?.status === '待发货') return 'success'
-  return route.query.state === 'failed' ? 'failed' : 'pending'
-})
-const currentStep = computed(() =>
-  route.name === 'result' ? (status.value === 'success' ? 3 : 2) : stepIndexes[route.name]
-)
+const currentStep = computed(() => stepIndexes[route.name])
 const breadcrumbs = computed(() => {
   const parents = [['首页精选', '/']]
   if (route.name === 'checkout' && !buyNow.value) parents.push(['购物车', '/cart'])
-  if (order.value) {
-    parents.push(['我的订单', '/orders'], ['订单详情', { name: 'order', params: { id: order.value.id } }])
-  }
   return parents
 })
 
-const payResults = {
-  pending: { title: '正在确认支付结果', text: '已返回商城，正在查询支付渠道的结果。' },
-  success: { title: '支付成功', text: '这笔订单已付款，可以在订单详情查看发货进度。' },
-  failed: { title: '本次支付未成功', text: '订单已保留，可以返回收银台重新付款。' },
-}
-
-function pay(state) {
-  if (state === 'success') order.value.status = '待发货'
-  router.push({ name: 'result', params: { id: order.value.id }, query: { state } })
+async function submitOrder() {
+  if (submitting.value) return
+  const userId = store.user?.userId
+  if (!userId) return
+  if (!attempt.value) {
+    if (loading.value || !preview.value?.canSubmit || !preview.value.checkoutToken) return
+    attempt.value = {
+      key: crypto.randomUUID(),
+      body: { ...checkoutIntent(route.query), addressId: preview.value.address?.id, checkoutToken: preview.value.checkoutToken },
+    }
+    savePendingOrder(userId, attempt.value)
+  }
+  const original = attempt.value
+  const source = route.fullPath
+  submitting.value = true
+  submitMessage.value = ''
+  function finishAttempt() {
+    savePendingOrder(userId, null)
+    if (attempt.value?.key === original.key) attempt.value = null
+  }
+  try {
+    const data = await store.privateRequest('/orders', {
+      method: 'POST', body: original.body, headers: { 'Idempotency-Key': original.key },
+    })
+    if (!data?.orderNo) {
+      submitMessage.value = '暂未取得订单号，请重试确认原订单。'
+      return
+    }
+    finishAttempt()
+    if (store.user?.userId === userId && route.fullPath === source) {
+      await router.replace({ name: 'order', params: { id: data.orderNo } })
+      void store.loadCart().catch(() => {})
+    }
+  } catch (error) {
+    if (error.name === 'AbortError') return
+    if (['CHECKOUT_CHANGED', 'CHECKOUT_TOKEN_EXPIRED', 'QUOTE_EXPIRED'].includes(error.code)) {
+      finishAttempt()
+      if (route.fullPath !== source) return
+      await loadTrade()
+      submitMessage.value = '结算信息已更新，请核对新报价后重新提交。'
+    } else if (error.status >= 400 && error.status < 500 && ![401, 403, 408, 429].includes(error.status)) {
+      finishAttempt()
+      submitMessage.value = tradeError(error, error.message || '订单未提交，请核对后重试。')
+    } else {
+      submitMessage.value = tradeError(error, '暂时无法确认提交结果，请重试确认原订单。')
+    }
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
@@ -183,7 +210,7 @@ function pay(state) {
 
   <div class="between page-title">
     <h1>{{ titles[route.name] }}</h1>
-    <ol class="steps">
+    <ol v-if="isCart || route.name === 'checkout'" class="steps">
       <li
         v-for="(name, index) in steps"
         :key="name"
@@ -226,7 +253,7 @@ function pay(state) {
             </template>
             <label v-if="store.addresses.length">
               切换地址
-              <select :value="route.query.addressId || ''" @change="switchAddress($event.target.value)">
+              <select :disabled="submitting || !!attempt" :value="route.query.addressId || ''" @change="switchAddress($event.target.value)">
                 <option value="">默认地址</option>
                 <option v-for="item in store.addresses" :key="item.id" :value="String(item.id)">
                   {{ item.region }} {{ item.street }}
@@ -301,8 +328,12 @@ function pay(state) {
           <ul v-if="preview?.blockers.length">
             <li v-for="code in preview.blockers" :key="code">{{ tradeReason(code, code) }}</li>
           </ul>
-          <button class="btn wide" disabled>提交订单</button>
-          <small>{{ preview?.canSubmit ? '预览核对通过。' : '' }} 当前仅支持结算预览，正式下单尚未开放。</small>
+          <p v-if="submitMessage" role="status">{{ submitMessage }}</p>
+          <p v-else-if="attempt" role="status">有一次提交尚未确认，请重试确认原订单。</p>
+          <button class="btn wide" :disabled="submitting || (!attempt && (loading || !preview?.canSubmit || !preview?.checkoutToken))" @click="submitOrder">
+            {{ submitting ? '正在提交…' : attempt ? '重试确认原订单' : '提交订单' }}
+          </button>
+          <small>{{ preview?.canSubmit && !preview.checkoutToken ? '当前服务暂未开放订单提交。' : '订单提交后可在订单详情付款。' }}</small>
         </template>
         <template v-else>
           <button class="btn wide" :disabled="!summary?.selectedQuantity || busy" @click="router.push({ name: 'checkout' })">
@@ -314,65 +345,4 @@ function pay(state) {
     </div>
   </template>
 
-  <!-- 订单不存在 -->
-  <div v-else-if="!order" class="panel empty">
-    <h2>未找到演示订单</h2>
-    <RouterLink to="/orders" class="btn">查看我的订单</RouterLink>
-  </div>
-
-  <!-- 收银台 -->
-  <div v-else-if="route.name === 'payment'" class="split">
-    <section class="panel stack">
-      <h3>选择支付方式</h3>
-      <div class="panel tinted">
-        <b>第三方沙箱支付</b>
-        <p>选择一种演示结果，查看商城支付回跳页面。</p>
-      </div>
-      <div class="actions">
-        <button class="btn" @click="pay('success')">模拟支付成功</button>
-        <button class="btn outline" @click="pay('pending')">模拟确认中</button>
-        <button class="btn outline" @click="pay('failed')">模拟支付失败</button>
-      </div>
-    </section>
-    <aside class="summary stack">
-      <h3>应付金额</h3>
-      <strong class="price">¥{{ order.total.toLocaleString() }}</strong>
-      <p>订单号　{{ order.id }}</p>
-    </aside>
-  </div>
-
-  <!-- 支付结果 -->
-  <section v-else class="split panel result" :class="status">
-    <div class="stack">
-      <h2>{{ payResults[status].title }}</h2>
-      <p>{{ payResults[status].text }}</p>
-      <div class="actions">
-        <button v-if="status === 'pending'" class="btn" @click="pay('success')">模拟确认成功</button>
-        <RouterLink
-          v-if="status === 'failed'"
-          class="btn"
-          :to="'/payment/' + order.id"
-        >
-          返回收银台
-        </RouterLink>
-        <RouterLink
-          :class="['btn', status === 'success' ? '' : 'outline']"
-          :to="'/orders/' + order.id"
-        >
-          查看订单详情
-        </RouterLink>
-      </div>
-    </div>
-    <aside class="panel stack">
-      <p>订单金额</p>
-      <strong class="price">¥{{ order.total.toLocaleString() }}</strong>
-      <hr>
-      <div class="between">
-        <span>订单号</span>{{ order.id }}
-      </div>
-      <div class="between">
-        <span>订单状态</span>{{ status === 'pending' ? '确认中' : order.status }}
-      </div>
-    </aside>
-  </section>
 </template>

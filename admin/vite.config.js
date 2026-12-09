@@ -10,6 +10,7 @@ export default defineConfig({
     proxy: {
       '^/api/mall/products(?:[/?]|$)': products,
       '^/api/mall/product-categories(?:[?]|$)': products,
+      '/api/admin/orders': gateway,
       '/api/admin': products,
       '/api/mall': gateway,
       '^/products/.+\\.[a-zA-Z0-9]+(?:[?].*)?$': gateway,

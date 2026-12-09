@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.trade.repository.OrderRepository">
+  <sql id="columns">
+    id, order_no, user_id, status, payment_status, source, request_digest, subtotal, freight, total_amount,
+    address_id, COALESCE(recipient_name,customer_name) AS recipient_name, recipient_phone, recipient_region,
+    recipient_street, created_at, updated_at, paid_at, expires_at, cancelled_at, close_reason, failure_code,
+    version, payment_started_at
+  </sql>
+  <sql id="filters">
+    <where>
+      <if test="q.userId != null">user_id = #{q.userId}</if>
+      <if test="q.orderNo != null">AND LOCATE(#{q.orderNo}, order_no) &gt; 0</if>
+      <if test="q.status != null">
+        <choose>
+          <when test="q.status == 'PAID_PENDING_SHIPMENT'">
+            AND status IN ('PAID_PENDING_SHIPMENT','PENDING_SHIPMENT')
+          </when>
+          <when test="q.status == 'CANCELLED'">
+            AND status IN ('CANCELLED','CANCELED')
+          </when>
+          <otherwise>AND status = #{q.status}</otherwise>
+        </choose>
+      </if>
+    </where>
+  </sql>
+  <select id="byNumber" resultType="com.teachdemo.trade.entity.OrderRow">
+    SELECT <include refid="columns"/> FROM order_header WHERE order_no = #{orderNo}
+  </select>
+  <select id="lockByNumber" resultType="com.teachdemo.trade.entity.OrderRow">
+    SELECT <include refid="columns"/> FROM order_header WHERE order_no = #{orderNo} FOR UPDATE
+  </select>
+  <update id="startPayment">
+    UPDATE order_header SET payment_started_at=UTC_TIMESTAMP(6),updated_at=UTC_TIMESTAMP(6),
+      cancel_allowed=b'0',version=version+1
+    WHERE id=#{id} AND status='PENDING_PAYMENT' AND payment_status='UNPAID'
+      AND payment_started_at IS NULL AND expires_at &gt; UTC_TIMESTAMP(6)
+  </update>
+  <update id="confirmPayment">
+    UPDATE order_header SET status='PAID_PENDING_SHIPMENT',payment_status='PAID',paid_at=#{paidAt},
+      updated_at=UTC_TIMESTAMP(6),next_action_at=NULL,cancel_allowed=b'0',
+      fulfillment_status='PENDING_SHIPMENT',version=version+1
+    WHERE id=#{id} AND status='PENDING_PAYMENT' AND payment_status='UNPAID'
+      AND payment_started_at IS NOT NULL
+  </update>
+  <select id="byKey" resultType="com.teachdemo.trade.entity.OrderRow">
+    SELECT <include refid="columns"/> FROM order_header WHERE user_id = #{user} AND idempotency_key = #{key}
+  </select>
+  <select id="list" resultType="com.teachdemo.trade.entity.OrderRow">
+    SELECT <include refid="columns"/> FROM order_header <include refid="filters"/>
+    ORDER BY id DESC LIMIT #{q.size} OFFSET #{q.offset}
+  </select>
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM order_header <include refid="filters"/>
+  </select>
+  <select id="items" resultType="com.teachdemo.trade.entity.OrderItem">
+    SELECT product_id, product_code, product_name AS name, image_url, quantity, unit_price,
+           COALESCE(line_subtotal, unit_price * quantity) AS line_subtotal, cart_item_id, cart_item_version
+    FROM order_item WHERE order_id = #{id} ORDER BY id
+  </select>
+  <insert id="insert">
+    INSERT INTO order_header (order_no,user_id,status,payment_status,source,idempotency_key,request_digest,
+      subtotal,freight,total_amount,address_id,recipient_name,recipient_phone,recipient_region,recipient_street,
+      customer_name,created_at,updated_at,cancel_allowed,next_action_at)
+    VALUES (#{order.orderNo},#{order.userId},'CREATING','UNPAID',#{order.quote.mode},#{order.key},#{order.digest},
+      #{order.quote.subtotal},#{order.quote.freight},#{order.quote.payable},#{order.quote.address.id},
+      #{order.quote.address.name},#{order.quote.address.phone},#{order.quote.address.region},#{order.quote.address.street},
+      #{order.quote.address.name},UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),b'0',DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 10 SECOND))
+  </insert>
+  <insert id="insertItems">
+    INSERT INTO order_item (order_id,product_id,product_code,product_name,image_url,quantity,unit_price,
+      line_subtotal,cart_item_id,cart_item_version) VALUES
+    <foreach collection="lines" item="line" separator=",">
+      (#{id},#{line.productId},#{line.productCode},#{line.name},#{line.imageUrl},#{line.quantity},
+       #{line.unitPrice},#{line.lineSubtotal},#{line.id},#{line.version})
+    </foreach>
+  </insert>
+  <update id="reserved">
+    UPDATE order_header SET status='PENDING_PAYMENT', expires_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL #{minutes} MINUTE),
+      updated_at=UTC_TIMESTAMP(6), cancel_allowed=b'1', next_action_at=NULL, version=version+1
+    WHERE order_no=#{orderNo} AND status='CREATING'
+  </update>
+  <update id="creationFailed">
+    UPDATE order_header SET status='CREATE_FAILED', failure_code=#{failure}, updated_at=UTC_TIMESTAMP(6),
+      next_action_at=NULL, version=version+1
+    WHERE order_no=#{orderNo} AND status='CREATING'
+  </update>
+  <update id="beginClose">
+    UPDATE order_header SET status='CLOSING', close_reason=#{reason}, updated_at=UTC_TIMESTAMP(6), cancel_allowed=b'0',
+      next_action_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 10 SECOND), version=version+1
+    WHERE order_no=#{orderNo} AND source IS NOT NULL AND status='PENDING_PAYMENT' AND payment_status='UNPAID'
+      AND payment_started_at IS NULL
+      <if test="expired">AND expires_at &lt;= UTC_TIMESTAMP(6)</if>
+  </update>
+  <update id="finishClose">
+    UPDATE order_header SET status='CANCELLED', cancelled_at=UTC_TIMESTAMP(6), updated_at=UTC_TIMESTAMP(6),
+      next_action_at=NULL, version=version+1
+    WHERE order_no=#{orderNo} AND status='CLOSING' AND payment_status='UNPAID' AND payment_started_at IS NULL
+  </update>
+  <select id="expired" resultType="string">
+    SELECT order_no FROM order_header WHERE status='PENDING_PAYMENT' AND source IS NOT NULL
+      AND payment_status='UNPAID' AND payment_started_at IS NULL AND expires_at &lt;= UTC_TIMESTAMP(6)
+    ORDER BY expires_at LIMIT 30
+  </select>
+  <select id="recoverable" resultType="string">
+    SELECT order_no FROM order_header WHERE status IN ('CREATING','CLOSING') AND source IS NOT NULL
+      AND payment_status='UNPAID' AND payment_started_at IS NULL AND next_action_at &lt;= UTC_TIMESTAMP(6)
+    ORDER BY next_action_at, id LIMIT 30
+  </select>
+  <update id="defer">
+    UPDATE order_header SET next_action_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 30 SECOND)
+    WHERE order_no=#{orderNo} AND status=#{status} AND payment_started_at IS NULL
+      AND next_action_at &lt;= UTC_TIMESTAMP(6)
+  </update>
+</mapper>

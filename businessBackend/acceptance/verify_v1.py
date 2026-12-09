@@ -39,7 +39,6 @@ def validate(args):
     actual = {f"{method.upper()} {path}" for path, methods in spec["paths"].items()
               if path.startswith("/api/") for method in methods}
     assert actual == expected, (expected - actual, actual - expected)
-    client.call("/api/admin/orders", status=404)
     client.call("/api/auth/login", "POST", {}, status=404)
     client.call("/api/auth/logout", "POST", {}, status=404)
     demo = "SO20260602103000009-a1000009"
@@ -59,7 +58,7 @@ def validate(args):
     assert created["profile"]["userId"] == user_id
     assert created["preferences"]["preferredCategories"] == "耳机"
     assert client.call(f"/api/course-debug/users/{user_id}/order-context")["success"]
-    print("Six course routes, removed legacy routes, demo user and Agent ownership all passed")
+    print("Six course routes, removed legacy auth routes, demo user and Agent ownership all passed")
 
 
 if __name__ == "__main__":

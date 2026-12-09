@@ -66,6 +66,7 @@ class ProductSecurity {
                 .requestMatchers(HttpMethod.GET, "/api/mall/products", "/api/mall/products/**",
                     "/api/mall/product-categories", "/actuator/health").permitAll()
                 .requestMatchers(HttpMethod.POST, "/internal/trade/products").permitAll()
+                .requestMatchers("/internal/trade/stock/**").permitAll()
                 .requestMatchers(adminPaths).hasRole("ADMIN")
                 .anyRequest().denyAll());
         return http.build();

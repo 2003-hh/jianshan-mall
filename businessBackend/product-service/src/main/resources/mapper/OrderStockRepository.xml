@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.product.repository.OrderStockRepository">
+  <insert id="ensureAnchor">
+    INSERT INTO order_stock_operation (order_no,product_id,quantity,unit_price,request_digest,status)
+    VALUES (#{orderNo},0,0,0,#{digest},'INIT')
+    ON DUPLICATE KEY UPDATE order_no = order_stock_operation.order_no
+  </insert>
+  <select id="lock" resultType="com.teachdemo.product.dto.StockData$Operation">
+    SELECT request_digest, status, failure_code
+    FROM order_stock_operation WHERE order_no = #{orderNo} AND product_id = 0 FOR UPDATE
+  </select>
+  <select id="find" resultType="com.teachdemo.product.dto.StockData$Operation">
+    SELECT request_digest, status, failure_code
+    FROM order_stock_operation WHERE order_no = #{orderNo} AND product_id = 0
+  </select>
+  <insert id="insertLines">
+    INSERT INTO order_stock_operation (order_no,product_id,quantity,unit_price,request_digest,status)
+    VALUES <foreach collection="lines" item="line" separator=",">
+      (#{orderNo},#{line.productId},#{line.quantity},#{line.unitPrice},#{digest},#{status})
+    </foreach>
+  </insert>
+  <update id="finish">
+    UPDATE order_stock_operation SET status = #{status}, failure_code = #{failure}
+    WHERE order_no = #{orderNo}
+  </update>
+  <update id="changeStock">
+    UPDATE product SET stock = stock + #{delta}, version = version + 1, updated_at = CURRENT_TIMESTAMP(6)
+    WHERE id = #{id}
+  </update>
+</mapper>

@@ -21,7 +21,7 @@ final class CartPricing {
         boolean purchasable = reason == null;
         return new Line(id, productId, quantity, selected, version, fact.name(), fact.imageUrl(),
             fact.stock(), price == null ? null : money(price),
-            purchasable ? money(price.multiply(BigDecimal.valueOf(quantity))) : null, purchasable, reason);
+            purchasable ? money(price.multiply(BigDecimal.valueOf(quantity))) : null, purchasable, reason, fact.code());
     }
 
     static void requireAvailable(ProductFact fact, int quantity) {

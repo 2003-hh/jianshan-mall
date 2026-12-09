@@ -19,8 +19,8 @@ const router = createRouter({
     { path: '/products/:id', name: 'product', component: shop },
     { path: '/cart', name: 'cart', component: checkout, meta: privatePage },
     { path: '/checkout', name: 'checkout', component: checkout, meta: privatePage },
-    { path: '/payment/:id', name: 'payment', component: checkout, meta: privatePage },
-    { path: '/payment/:id/result', name: 'result', component: checkout, meta: privatePage },
+    { path: '/payment/:id', redirect: to => ({ name: 'order', params: { id: to.params.id }, query: {} }) },
+    { path: '/payment/:id/result', redirect: to => ({ name: 'order', params: { id: to.params.id }, query: {} }) },
     { path: '/login', name: 'login', component: account },
     { path: '/register', name: 'register', component: account },
     { path: '/account', name: 'account', component: account, meta: privatePage },
@@ -41,7 +41,7 @@ const router = createRouter({
 
 let lastPublicPage = '/'
 const titles = {
-  cart: '查看购物车', checkout: '继续结算', payment: '查看付款页面', result: '查看支付结果',
+  cart: '查看购物车', checkout: '继续结算',
   account: '查看我的账户', addresses: '查看收货地址', address: '管理收货地址',
   orders: '查看我的订单', order: '查看订单详情', logistics: '查看订单物流',
   'order-support': '联系订单客服', chat: '联系订单客服', request: '申请售后',

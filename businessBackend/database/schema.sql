@@ -37,8 +37,31 @@ CREATE TABLE `order_header` (
   `status` varchar(255) DEFAULT NULL,
   `total_amount` decimal(38,2) DEFAULT NULL,
   `user_id` varchar(255) DEFAULT NULL,
+  `source` VARCHAR(16) DEFAULT NULL,
+  `idempotency_key` VARCHAR(64) COLLATE utf8mb4_0900_as_cs DEFAULT NULL,
+  `request_digest` CHAR(64) DEFAULT NULL,
+  `subtotal` DECIMAL(38,2) DEFAULT NULL,
+  `freight` DECIMAL(38,2) DEFAULT NULL,
+  `address_id` BIGINT DEFAULT NULL,
+  `recipient_name` VARCHAR(128) DEFAULT NULL,
+  `recipient_phone` VARCHAR(32) DEFAULT NULL,
+  `recipient_region` VARCHAR(512) DEFAULT NULL,
+  `recipient_street` VARCHAR(512) DEFAULT NULL,
+  `expires_at` DATETIME(6) DEFAULT NULL,
+  `cancelled_at` DATETIME(6) DEFAULT NULL,
+  `updated_at` DATETIME(6) DEFAULT NULL,
+  `close_reason` VARCHAR(64) DEFAULT NULL,
+  `failure_code` VARCHAR(64) DEFAULT NULL,
+  `next_action_at` DATETIME(6) DEFAULT NULL,
+  `payment_started_at` DATETIME(6) DEFAULT NULL,
+  `version` BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `UK6far9r5vfw0lhiwxuqlfstsj2` (`order_no`)
+  UNIQUE KEY `UK6far9r5vfw0lhiwxuqlfstsj2` (`order_no`),
+  UNIQUE KEY uk_order_user_idempotency (user_id,idempotency_key),
+  KEY idx_order_user_id (user_id,id),
+  KEY idx_order_status_id (status,id),
+  KEY idx_order_status_expires (status,expires_at),
+  KEY idx_order_status_action (status,next_action_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `order_item` (
@@ -48,8 +71,37 @@ CREATE TABLE `order_item` (
   `quantity` int DEFAULT NULL,
   `unit_price` decimal(38,2) DEFAULT NULL,
   `order_id` bigint NOT NULL,
+  `product_code` VARCHAR(255) DEFAULT NULL,
+  `image_url` VARCHAR(512) DEFAULT NULL,
+  `line_subtotal` DECIMAL(38,2) DEFAULT NULL,
+  `cart_item_id` BIGINT DEFAULT NULL,
+  `cart_item_version` BIGINT DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `fk_order_item_order_header` (`order_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE payment_transaction (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  order_id BIGINT NOT NULL,
+  payment_no VARCHAR(64) NOT NULL,
+  channel VARCHAR(32) NOT NULL,
+  channel_trade_no VARCHAR(128) DEFAULT NULL,
+  amount DECIMAL(38,2) NOT NULL,
+  currency CHAR(3) NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  created_at DATETIME(6) NOT NULL,
+  updated_at DATETIME(6) NOT NULL,
+  paid_at DATETIME(6) DEFAULT NULL,
+  closed_at DATETIME(6) DEFAULT NULL,
+  next_query_at DATETIME(6) DEFAULT NULL,
+  query_count INT NOT NULL DEFAULT 0,
+  last_error_code VARCHAR(64) DEFAULT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_payment_no (payment_no),
+  UNIQUE KEY uk_payment_channel_trade (channel, channel_trade_no),
+  KEY idx_payment_order (order_id, id),
+  KEY idx_payment_recovery (status, next_query_at),
+  CONSTRAINT fk_payment_order FOREIGN KEY (order_id) REFERENCES order_header (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE `product_category` (
@@ -127,6 +179,21 @@ CREATE TABLE `user_profile` (
 ALTER TABLE order_item ADD CONSTRAINT fk_order_item_order FOREIGN KEY (order_id) REFERENCES order_header(id);
 CREATE INDEX idx_orders_user_created ON order_header (user_id, created_at);
 CREATE INDEX idx_after_sale_order_user ON after_sale_request (order_no, user_id);
+
+CREATE TABLE IF NOT EXISTS order_stock_operation (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  order_no VARCHAR(255) NOT NULL,
+  product_id BIGINT NOT NULL,
+  quantity INT NOT NULL,
+  unit_price DECIMAL(38,2) NOT NULL,
+  request_digest CHAR(64) NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  failure_code VARCHAR(64) DEFAULT NULL,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_order_stock_product (order_no,product_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS cart_item (
   id BIGINT NOT NULL AUTO_INCREMENT,

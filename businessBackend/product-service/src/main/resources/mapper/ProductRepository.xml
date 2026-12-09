@@ -38,8 +38,8 @@
   <select id="publicDetail" resultType="com.teachdemo.product.entity.Product">
     SELECT <include refid="columns"/> FROM product WHERE id = #{id} AND <include refid="visible"/>
   </select>
-  <select id="tradeFacts" resultType="com.teachdemo.product.dto.TradeProductFact">
-    SELECT id AS product_id, name, image_url, price, stock,
+  <sql id="tradeFactsQuery">
+    SELECT id AS product_id, code, name, image_url, price, stock,
            CASE
              WHEN deleted_at IS NOT NULL THEN 'PRODUCT_DELETED'
              WHEN active IS NULL OR active = b'0' THEN 'PRODUCT_OFF_SHELF'
@@ -49,6 +49,12 @@
            END AS unavailable_reason
     FROM product WHERE id IN
     <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </sql>
+  <select id="tradeFacts" resultType="com.teachdemo.product.dto.TradeProductFact">
+    <include refid="tradeFactsQuery"/>
+  </select>
+  <select id="lockTradeFacts" resultType="com.teachdemo.product.dto.TradeProductFact">
+    <include refid="tradeFactsQuery"/> ORDER BY id FOR UPDATE
   </select>
   <sql id="adminFilters">
     <where>
