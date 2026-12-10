@@ -2,18 +2,25 @@ package com.teachdemo.trade.client;
 
 import com.alipay.api.AlipayApiException;
 import com.alipay.api.AlipayConfig;
+import com.alipay.api.AlipayRequest;
+import com.alipay.api.AlipayResponse;
 import com.alipay.api.DefaultAlipayClient;
 import com.alipay.api.domain.AlipayTradePagePayModel;
 import com.alipay.api.domain.AlipayTradeQueryModel;
+import com.alipay.api.domain.AlipayTradeRefundModel;
+import com.alipay.api.domain.AlipayTradeFastpayRefundQueryModel;
 import com.alipay.api.internal.parser.json.ObjectJsonParser;
 import com.alipay.api.internal.util.AlipaySignature;
 import com.alipay.api.request.AlipayTradePagePayRequest;
 import com.alipay.api.request.AlipayTradeQueryRequest;
+import com.alipay.api.request.AlipayTradeRefundRequest;
+import com.alipay.api.request.AlipayTradeFastpayRefundQueryRequest;
 import com.alipay.api.response.AlipayTradeQueryResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.teachdemo.trade.entity.OrderRow;
 import com.teachdemo.trade.entity.PaymentRow;
+import com.teachdemo.trade.entity.RefundRows.Task;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
@@ -126,6 +133,68 @@ public class AlipaySandboxClient {
             case "TRADE_CLOSED" -> new Result(State.CLOSED, tradeNo, null, null);
             default -> Result.defer("CHANNEL_STATUS_UNKNOWN");
         };
+    }
+
+    public void submitRefund(Task task) throws AlipayApiException, IOException {
+        var request = new AlipayTradeRefundRequest();
+        var model = new AlipayTradeRefundModel();
+        model.setTradeNo(task.channelTradeNo());
+        model.setOutRequestNo(task.refundNo());
+        model.setRefundAmount(task.amount().toPlainString());
+        request.setBizModel(model);
+        verifiedBody(request);
+    }
+
+    public RefundResult queryRefund(Task task) throws AlipayApiException, IOException {
+        var request = new AlipayTradeFastpayRefundQueryRequest();
+        var model = new AlipayTradeFastpayRefundQueryModel();
+        model.setTradeNo(task.channelTradeNo());
+        model.setOutRequestNo(task.refundNo());
+        request.setBizModel(model);
+        var body = verifiedBody(request);
+        if (!"10000".equals(body.path("code").asText())) {
+            return RefundResult.unknown("REFUND_QUERY_UNAVAILABLE");
+        }
+        if (differs(body, "trade_no", task.channelTradeNo()) || differs(body, "out_trade_no", task.paymentNo())
+            || differs(body, "out_request_no", task.refundNo()) || differs(body, "app_id", appId)
+            || differs(body, "seller_id", sellerId)) {
+            return RefundResult.unknown("REFUND_DATA_MISMATCH");
+        }
+        var status = body.path("refund_status").asText();
+        if (status.isBlank()) return new RefundResult(false, true, null, null, "REFUND_NOT_CONFIRMED");
+        if (!"REFUND_SUCCESS".equals(status)) return RefundResult.unknown("REFUND_NOT_CONFIRMED");
+        if (!task.channelTradeNo().equals(body.path("trade_no").asText())
+            || !task.refundNo().equals(body.path("out_request_no").asText())
+            || !task.paymentNo().equals(body.path("out_trade_no").asText())
+            || !amountMatches(body.path("refund_amount").asText(), task.amount())
+            || (body.hasNonNull("total_amount") && !amountMatches(body.path("total_amount").asText(), task.amount()))) {
+            return RefundResult.unknown("REFUND_DATA_MISMATCH");
+        }
+        String date = body.path("gmt_refund_pay").asText();
+        LocalDateTime time = date.isBlank() ? null
+            : LocalDateTime.parse(date, TIME).atOffset(CHINA).withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime();
+        return new RefundResult(true, false, task.channelTradeNo(), time, null);
+    }
+
+    private <T extends AlipayResponse> JsonNode verifiedBody(AlipayRequest<T> request) throws AlipayApiException, IOException {
+        T response = client.execute(request);
+        var parser = new ObjectJsonParser<>(request.getResponseClass());
+        var signed = parser.getSignItem(request, response.getBody());
+        if (signed == null || signed.getSign() == null || signed.getSignSourceDate() == null
+            || !AlipaySignature.verify(signed.getSignSourceDate(), signed.getSign(), publicKey, CHARSET, SIGN_TYPE)) {
+            throw new AlipayApiException("Unverified refund response");
+        }
+        return json.readTree(signed.getSignSourceDate());
+    }
+
+    private static boolean amountMatches(String value, BigDecimal expected) {
+        return !value.isBlank() && new BigDecimal(value).compareTo(expected) == 0;
+    }
+
+    public record RefundResult(boolean succeeded, boolean retrySubmit, String channelRef, LocalDateTime time, String error) {
+        public static RefundResult unknown(String error) {
+            return new RefundResult(false, false, null, null, error);
+        }
     }
 
     private static boolean differs(JsonNode body, String field, String expected) {

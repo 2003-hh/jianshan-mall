@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.trade.repository.SupportRepository">
+  <sql id="c">id,buyer_user_id,owner_id,status,round_no,queue_no,queued_at,last_seq,buyer_read_seq,needs_reply,version,updated_at</sql>
+  <sql id="m">seq,sender_role,sender_user_id,client_message_id,body,order_no,after_sale_request_id,created_at</sql>
+  <sql id="s">s.admin_user_id,COALESCE(NULLIF(p.nickname,''),a.username),s.availability,s.connected,s.capacity,s.occupied,s.version</sql>
+  <sql id="seatFrom">
+    FROM support_seat s JOIN user_account a ON a.user_id=s.admin_user_id AND a.status='ACTIVE'
+    JOIN role r ON r.role_id=a.role_id AND r.role_code='ADMIN'
+    LEFT JOIN user_profile p ON p.user_id=a.user_id
+  </sql>
+  <sql id="i">id,conversation_id,round_no,conversation_version,from_seat,to_seat,status,note,expires_at</sql>
+  <select id="lockQueue" resultType="long">SELECT last_queue_no FROM support_queue_state WHERE id=1 FOR UPDATE</select>
+  <update id="incrementQueue">UPDATE support_queue_state SET last_queue_no=last_queue_no+1 WHERE id=1</update>
+  <select id="queueNumber" resultType="long">SELECT last_queue_no FROM support_queue_state WHERE id=1</select>
+  <select id="buyerConversation" resultType="com.teachdemo.trade.entity.SupportRows$Conversation">
+    SELECT <include refid="c"/> FROM support_conversation WHERE buyer_user_id=#{buyer}
+  </select>
+  <select id="conversation" resultType="com.teachdemo.trade.entity.SupportRows$Conversation">
+    SELECT <include refid="c"/> FROM support_conversation WHERE id=#{id}
+  </select>
+  <select id="lockConversation" resultType="com.teachdemo.trade.entity.SupportRows$Conversation">
+    SELECT <include refid="c"/> FROM support_conversation WHERE id=#{id} FOR UPDATE
+  </select>
+  <insert id="open">INSERT INTO support_conversation(buyer_user_id,updated_at) VALUES (#{buyer},UTC_TIMESTAMP(6))</insert>
+  <update id="enqueue">
+    UPDATE support_conversation SET owner_id=NULL,status='WAITING',queue_no=#{number},queued_at=UTC_TIMESTAMP(6),
+      round_no=round_no+IF(#{newRound},1,0),needs_reply=TRUE,version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
+  </update>
+  <update id="assign">
+    UPDATE support_conversation SET owner_id=#{owner},status='SERVING',version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
+  </update>
+  <update id="end">
+    UPDATE support_conversation SET owner_id=NULL,status='ENDED',queue_no=NULL,queued_at=NULL,
+      needs_reply=FALSE,version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
+  </update>
+  <select id="waiting" resultType="com.teachdemo.trade.entity.SupportRows$Conversation">
+    SELECT <include refid="c"/> FROM support_conversation WHERE status='WAITING' ORDER BY queued_at,queue_no
+  </select>
+  <select id="firstWaiting" resultType="com.teachdemo.trade.entity.SupportRows$Conversation">
+    SELECT <include refid="c"/> FROM support_conversation WHERE status='WAITING' ORDER BY queued_at,queue_no LIMIT 1 FOR UPDATE
+  </select>
+  <select id="ahead" resultType="long">
+    SELECT COUNT(*) FROM support_conversation WHERE status='WAITING'
+      AND (queued_at &lt; #{row.queuedAt} OR (queued_at=#{row.queuedAt} AND queue_no &lt; #{row.queueNo}))
+  </select>
+  <select id="owned" resultType="com.teachdemo.trade.entity.SupportRows$Conversation">
+    SELECT <include refid="c"/> FROM support_conversation WHERE status='SERVING' AND owner_id=#{owner}
+    ORDER BY needs_reply DESC,updated_at DESC,id DESC LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="ownedCount" resultType="long">
+    SELECT COUNT(*) FROM support_conversation WHERE status='SERVING' AND owner_id=#{owner}
+  </select>
+  <select id="serving" resultType="com.teachdemo.trade.entity.SupportRows$Conversation">
+    SELECT <include refid="c"/> FROM support_conversation WHERE status='SERVING' AND owner_id=#{owner} ORDER BY id
+  </select>
+  <select id="messages" resultType="com.teachdemo.trade.entity.SupportRows$Message">
+    SELECT <include refid="m"/> FROM support_message WHERE conversation_id=#{id}
+    <choose>
+      <when test="after != null">AND seq &gt; #{after} ORDER BY seq</when>
+      <otherwise><if test="before != null">AND seq &lt; #{before}</if> ORDER BY seq DESC</otherwise>
+    </choose>
+    LIMIT #{size}
+  </select>
+  <select id="duplicate" resultType="com.teachdemo.trade.entity.SupportRows$Message">
+    SELECT <include refid="m"/> FROM support_message WHERE conversation_id=#{id} AND sender_user_id=#{user}
+      AND client_message_id=#{key}
+  </select>
+  <insert id="addMessage">
+    INSERT INTO support_message(conversation_id,seq,sender_user_id,sender_role,client_message_id,body,
+      order_no,after_sale_request_id,created_at)
+    VALUES (#{id},#{seq},#{user},#{role},#{key},#{body},#{order},#{sale},UTC_TIMESTAMP(6))
+  </insert>
+  <update id="advanceMessage">
+    UPDATE support_conversation SET last_seq=#{seq},updated_at=UTC_TIMESTAMP(6),
+      needs_reply=CASE #{role} WHEN 'BUYER' THEN TRUE WHEN 'SEAT' THEN FALSE ELSE needs_reply END WHERE id=#{id}
+  </update>
+  <select id="seatRead" resultType="long">
+    SELECT COALESCE((SELECT last_read_seq FROM support_seat_read WHERE conversation_id=#{id} AND admin_user_id=#{user}),0)
+  </select>
+  <select id="unread" resultType="long">
+    SELECT COUNT(*) FROM support_message WHERE conversation_id=#{id} AND seq &gt; #{seq} AND sender_role&lt;&gt;#{role}
+  </select>
+  <insert id="readSeat">
+    INSERT INTO support_seat_read(conversation_id,admin_user_id,last_read_seq) VALUES (#{id},#{user},#{seq})
+    ON DUPLICATE KEY UPDATE last_read_seq=GREATEST(last_read_seq,#{seq})
+  </insert>
+  <update id="readBuyer">
+    UPDATE support_conversation SET buyer_read_seq=GREATEST(buyer_read_seq,#{seq}) WHERE id=#{id}
+  </update>
+  <select id="nickname" resultType="string">
+    SELECT nickname FROM user_profile WHERE user_id=#{user}
+  </select>
+  <select id="seats" resultType="com.teachdemo.trade.entity.SupportRows$Seat">
+    SELECT <include refid="s"/> <include refid="seatFrom"/> ORDER BY s.admin_user_id
+  </select>
+  <select id="seat" resultType="com.teachdemo.trade.entity.SupportRows$Seat">
+    SELECT <include refid="s"/> <include refid="seatFrom"/> WHERE s.admin_user_id=#{user}
+  </select>
+  <select id="candidate" resultType="com.teachdemo.trade.entity.SupportRows$Seat">
+    SELECT <include refid="s"/> <include refid="seatFrom"/>
+    WHERE s.connected=TRUE AND s.availability='ONLINE' AND s.occupied&lt;s.capacity
+    ORDER BY s.occupied,s.last_assigned_at,s.admin_user_id LIMIT 1
+  </select>
+  <insert id="touchSeat">
+    INSERT IGNORE INTO support_seat(admin_user_id,capacity) VALUES (#{user},#{capacity})
+  </insert>
+  <update id="availability">
+    UPDATE support_seat SET availability=#{mode},capacity=#{capacity},version=version+1 WHERE admin_user_id=#{user}
+  </update>
+  <update id="presence">
+    UPDATE support_seat SET connected=#{present},version=version+1,
+      offline_due_at=IF(#{present},NULL,DATE_ADD(UTC_TIMESTAMP(6),INTERVAL #{grace} SECOND))
+    WHERE admin_user_id=#{user} AND connected&lt;&gt;#{present}
+  </update>
+  <update id="recoverSeats">
+    UPDATE support_seat SET connected=FALSE,
+      offline_due_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL #{grace} SECOND),version=version+1 WHERE connected=TRUE
+  </update>
+  <update id="refreshOccupancy">
+    UPDATE support_seat SET occupied=(SELECT COUNT(*) FROM support_conversation c
+      WHERE c.owner_id=support_seat.admin_user_id AND c.status='SERVING')
+  </update>
+  <update id="occupancy">
+    UPDATE support_seat SET occupied=occupied+#{delta},version=version+1,
+      last_assigned_at=IF(#{delta} &gt; 0,UTC_TIMESTAMP(6),last_assigned_at) WHERE admin_user_id=#{user}
+  </update>
+  <select id="overdueSeats" resultType="string">
+    SELECT s.admin_user_id FROM support_seat s
+    LEFT JOIN user_account a ON a.user_id=s.admin_user_id
+    LEFT JOIN role r ON r.role_id=a.role_id
+    WHERE (s.connected=FALSE AND s.offline_due_at&lt;=UTC_TIMESTAMP(6))
+      OR (s.occupied&gt;0 AND (a.user_id IS NULL OR a.status&lt;&gt;'ACTIVE' OR r.role_code&lt;&gt;'ADMIN'))
+    ORDER BY s.admin_user_id
+  </select>
+  <update id="clearOfflineDue">
+    UPDATE support_seat SET offline_due_at=NULL,connected=FALSE WHERE admin_user_id=#{user}
+  </update>
+  <select id="stats" resultType="com.teachdemo.trade.entity.SupportRows$Stats">
+    SELECT (SELECT COUNT(*) FROM support_conversation WHERE status='WAITING'),
+      COUNT(CASE WHEN connected=TRUE AND availability='ONLINE' THEN 1 END),
+      COUNT(CASE WHEN occupied&gt;0 THEN 1 END),COALESCE(SUM(occupied),0)
+    FROM support_seat
+  </select>
+  <select id="orderCard" resultType="com.teachdemo.trade.entity.SupportRows$OrderCard">
+    SELECT order_no,status,total_amount FROM order_header WHERE order_no=#{id} AND user_id=#{buyer}
+  </select>
+  <select id="saleCard" resultType="com.teachdemo.trade.entity.SupportRows$AfterSaleCard">
+    SELECT request_id,order_no,status FROM after_sale_request WHERE request_id=#{id} AND user_id=#{buyer}
+  </select>
+  <select id="invitation" resultType="com.teachdemo.trade.entity.SupportRows$Invitation">
+    SELECT <include refid="i"/> FROM support_assignment_event WHERE id=#{id} AND event_type='TRANSFER'
+  </select>
+  <select id="pending" resultType="com.teachdemo.trade.entity.SupportRows$Invitation">
+    SELECT <include refid="i"/> FROM support_assignment_event WHERE conversation_id=#{conversationId} AND status='PENDING'
+  </select>
+  <select id="invitations" resultType="com.teachdemo.trade.entity.SupportRows$Invitation">
+    SELECT <include refid="i"/> FROM support_assignment_event WHERE (from_seat=#{user} OR to_seat=#{user})
+      AND status='PENDING' AND expires_at&gt;UTC_TIMESTAMP(6) ORDER BY id
+  </select>
+  <select id="expiredInvitations" resultType="com.teachdemo.trade.entity.SupportRows$Invitation">
+    SELECT <include refid="i"/> FROM support_assignment_event WHERE status='PENDING' AND expires_at&lt;=UTC_TIMESTAMP(6)
+    ORDER BY expires_at,id LIMIT 30
+  </select>
+  <insert id="event">
+    INSERT INTO support_assignment_event(conversation_id,round_no,conversation_version,from_seat,to_seat,event_type,status,note,created_at,expires_at)
+    VALUES (#{row.id},#{row.roundNo},#{row.version},#{from},#{to},#{type},#{status},#{note},UTC_TIMESTAMP(6),
+      DATE_ADD(UTC_TIMESTAMP(6),INTERVAL #{seconds} SECOND))
+  </insert>
+  <update id="closeInvitation">
+    UPDATE support_assignment_event SET status=#{status},processed_at=UTC_TIMESTAMP(6)
+    WHERE id=#{id} AND status='PENDING'
+  </update>
+</mapper>

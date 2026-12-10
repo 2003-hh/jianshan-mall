@@ -81,7 +81,7 @@ def verify(base):
         first_step = admin.call(ship(first) + "/advance", "POST", {"version": first_step["version"]}, headers=admin_csrf)
         assert first_step["stage"] == stage
     assert first_step["orderStatus"] == "COMPLETED" and first_step["signedAt"]
-    assert "receiptDueAt" not in first_step and first_step["receiptSource"] == "BUYER"
+    assert first_step["receiptDueAt"] and first_step["receiptSource"] == "BUYER"
 
     shipment = admin.call(ship(second), "POST", {"carrierCode": "STO"}, headers=admin_csrf)
     check = ship(second) + "/simulation"

@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderService {
     private static final Logger LOGGER = LoggerFactory.getLogger(OrderService.class);
     private static final Set<String> STATES = Set.of("CREATING", "CREATE_FAILED", "PENDING_PAYMENT", "CLOSING",
-        "CANCELLED", "PAID_PENDING_SHIPMENT", "SHIPPED", "DELIVERED", "COMPLETED");
+        "CANCELLED", "PAID_PENDING_SHIPMENT", "SHIPPED", "DELIVERED", "COMPLETED", "REFUNDED");
     private static final ZoneId LEGACY_ZONE = ZoneId.of("Asia/Shanghai");
     private final OrderRepository orders;
     private final OrderStore store;
@@ -41,10 +41,12 @@ public class OrderService {
     private final UpstreamClient upstream;
     private final AlipaySandboxClient alipay;
     private final int paymentMinutes;
+    private final int afterSaleWindowSeconds;
 
     OrderService(OrderRepository orders, OrderStore store, CheckoutService checkout,
                  CheckoutTokens tokens, UpstreamClient upstream, AlipaySandboxClient alipay,
-                 @Value("${trade.order-payment-minutes:30}") int paymentMinutes) {
+                 @Value("${trade.order-payment-minutes:30}") int paymentMinutes,
+                 @Value("${trade.refund.window-seconds:604800}") int afterSaleWindowSeconds) {
         if (paymentMinutes < 1) throw new IllegalArgumentException("trade.order-payment-minutes must be positive");
         this.orders = orders;
         this.store = store;
@@ -53,6 +55,8 @@ public class OrderService {
         this.upstream = upstream;
         this.alipay = alipay;
         this.paymentMinutes = paymentMinutes;
+        if (afterSaleWindowSeconds < 1) throw new IllegalArgumentException("Invalid after-sale window");
+        this.afterSaleWindowSeconds = afterSaleWindowSeconds;
     }
 
     public Submission submit(String user, String key, Submit input, HttpServletRequest request) {
@@ -71,7 +75,7 @@ public class OrderService {
                 input.quantity(), input.addressId()), request);
             if (!quote.canSubmit() || !expected.equals(tokens.quoteDigest(user, quote))) throw CheckoutTokens.changed();
             String number = "JM-" + UUID.randomUUID().toString().replace("-", "");
-            order = store.create(new NewOrder(number, user, key, digest, quote));
+            order = store.create(new NewOrder(number, user, key, digest, quote, afterSaleWindowSeconds));
         } catch (DuplicateKeyException ex) {
             existing = orders.byKey(user, key);
             if (existing != null) return replay(existing, digest);
@@ -104,7 +108,9 @@ public class OrderService {
             timestamp(row, row.shippedAt()), timestamp(row, row.deliveredAt()), timestamp(row, row.receiptDueAt()),
             timestamp(row, row.receiptConfirmedAt()), row.receiptSource(),
             admin && ShipmentService.shippable(row) && !row.fulfillmentBlocked(),
-            !admin && ShipmentService.confirmable(row));
+            !admin && ShipmentService.confirmable(row),
+            !admin && !AfterSalePolicy.options(row, LocalDateTime.now(ZoneOffset.UTC)).isEmpty(),
+            timestamp(row, row.afterSaleDeadlineAt()), "SHIPPED".equals(row.status()) && row.activeAfterSale());
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

@@ -3,7 +3,7 @@ USE `Ecommerce`;
 SET NAMES utf8mb4;
 START TRANSACTION;
 
-INSERT INTO `after_sale_request` VALUES (1,NULL,NULL,'2026-06-09 10:00:00.000000','售后专员正在审核。','SO20260602103000009-a1000009','大促订单退款进度演示','AS-STORY-REFUND-0009','refund','reviewing','2026-06-09 10:00:00.000000',b'1','U1001'),
+INSERT INTO `after_sale_request` (id,amount,approval_id,created_at,handling_note,order_no,reason,request_id,request_type,status,updated_at,user_confirmed,user_id) VALUES (1,NULL,NULL,'2026-06-09 10:00:00.000000','售后专员正在审核。','SO20260602103000009-a1000009','大促订单退款进度演示','AS-STORY-REFUND-0009','refund','reviewing','2026-06-09 10:00:00.000000',b'1','U1001'),
 (2,NULL,NULL,'2026-04-21 10:00:00.000000','已收到质量问题凭证，等待客服复核。','SO20260417154000006-a1000006','键帽破损，申请换货','AS-1001','exchange','submitted','2026-04-21 10:00:00.000000',b'1','U1001'),
 (3,NULL,'AP-1003','2026-04-24 08:40:00.000000','审批拒绝，不满足补偿条件。','SO20260423100000007-a1000007','物流异常导致延迟','AS-1002','compensation','rejected','2026-04-24 09:20:00.000000',b'1','U1003'),
 (4,NULL,NULL,'2026-04-25 09:00:00.000000','请补充商品外观和包装配件照片。','SO20260418092000003-a1000003','退货材料不完整，等待补充照片','AS-1003','return','need_more_info','2026-04-25 09:20:00.000000',b'1','U1001');

@@ -1,263 +1,247 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AccountSidebar from '../AccountSidebar.vue'
 import Breadcrumbs from '../Breadcrumbs.vue'
-import { useStore } from '../store'
+import BuyerChat from '../BuyerChat.vue'
+import { useStore } from '../store.js'
+import { mallError } from '../mallApi.js'
+import { refundLabel, localTime, refundTypes, reasonNames, unavailableNames } from '../refundUi.js'
 
 const route = useRoute()
 const router = useRouter()
 const store = useStore()
-
+const order = ref(null)
+const eligibility = ref(null)
+const sale = ref(null)
+const pageData = ref(null)
+const page = ref(1)
 const reason = ref('')
-const note = ref('')
-const draft = ref('')
-const messages = ref([])
-const files = ref([])
-
-const statuses = {
-  review: ['待人工审核', '退款申请已提交', '审核结果会显示在这里。'],
-  materials: ['待补材料', '审核人员需要更多信息', '请补充取消订单的原因，有相关凭证也可一并上传。'],
-  processing: ['退款处理中', '审核已通过，退款处理中', '退款已提交至支付渠道，正在等待渠道确认。'],
-  complete: ['退款完成', '已原路退回', '支付渠道已确认退款成功，可在原支付渠道查看记录。'],
-  rejected: ['审核未通过', '本次申请未通过审核', '可联系订单客服了解审核说明。'],
-}
-
-const sale = computed(() => store.cases.find(item => item.id === route.params.id))
-const status = computed(() => statuses[sale.value?.status] || statuses.review)
-const orderId = computed(() => sale.value?.orderId || route.params.id)
-const order = computed(() => store.orders.find(item => item.id === orderId.value))
-const reference = computed(() => order.value?.lines[0])
-const amount = computed(() => sale.value?.amount ?? order.value?.total ?? 0)
-const eligible = computed(() => order.value?.status === '待发货')
-const pageTitles = { request: '申请售后', case: '售后详情', materials: '补充材料', chat: '订单客服' }
-const breadcrumbs = computed(() => {
-  if (['request', 'chat'].includes(route.name)) {
-    const parents = [['我的订单', '/orders']]
-    if (reference.value) parents.push(['订单详情', { name: 'order', params: { id: orderId.value } }])
-    return parents
-  }
-  const parents = [['我的账户', '/account'], ['我的售后', '/after-sales']]
-  if (route.name === 'materials' && sale.value) {
-    parents.push(['售后详情', { name: 'case', params: { id: sale.value.id }, query: route.query }])
-  }
-  return parents
-})
-
-watch(
-  () => route.fullPath,
-  () => {
-    reason.value = ''
-    note.value = ''
-    draft.value = ''
-    files.value = []
-    messages.value = []
-  },
-  { immediate: true }
+const reasonCode = ref('')
+const type = ref('')
+const received = ref('')
+const supplement = ref('')
+const carrier = ref('')
+const trackingNo = ref('')
+const loading = ref(true)
+const busy = ref(false)
+const error = ref('')
+const chat = computed(() => ['chat','order-support'].includes(route.name))
+const pageTitle = computed(() => ({ request: '申请售后', case: '售后详情', cases: '我的售后', chat: '人工客服', 'order-support': '人工客服' })[route.name])
+const typeOptions = computed(() => (eligibility.value?.options ?? []).map(item => item.type))
+const canApply = computed(() => typeOptions.value.length > 0)
+const deadline = computed(() => eligibility.value?.deadlineAt || order.value?.afterSaleDeadlineAt)
+const unavailableMessage = computed(() =>
+  deadline.value && Date.parse(deadline.value) <= Date.now()
+    ? unavailableNames.AFTER_SALE_EXPIRED
+    : '当前订单暂无可申请的售后服务。如果已提交申请，可在「我的售后」查看进度。',
 )
+const receivedOptions = computed(() => {
+  const options = typeOptions.value
+  return [
+    ...(options.includes('INTERCEPT_REFUND') ? [['NO', '未收到或已拒收']] : []),
+    ...(options.includes('RETURN_REFUND') ? [['YES', '已收到商品']] : []),
+  ]
+})
+const availableTypes = computed(() => typeOptions.value.filter(item => {
+  if (item === 'REFUND_ONLY' || !received.value) return true
+  return item === (received.value === 'YES' ? 'RETURN_REFUND' : 'INTERCEPT_REFUND')
+}))
+const reasonOptions = computed(() => eligibility.value?.options.find(item => item.type === type.value)?.reasons ?? [])
+const requiresNote = computed(() => reasonOptions.value.some(item => item.code === reasonCode.value && item.requiresNote))
+watch(received, () => {
+  if (!availableTypes.value.includes(type.value)) type.value = ''
+  if (availableTypes.value.length === 1) type.value = availableTypes.value[0]
+})
+watch(type, () => { reasonCode.value = '' })
 
-function submit() {
-  const existing = store.cases.find(item => item.orderId === orderId.value)
-  if (existing) {
-    router.push('/after-sales/' + existing.id)
-    return
-  }
-  if (!eligible.value || !reason.value) return
+const last = computed(() => Math.max(1, Math.ceil((pageData.value?.total ?? 0) / 10)))
+let requestId = 0
+let pending
 
-  const item = {
-    id: 'AS-' + Date.now().toString(36).toUpperCase(),
-    orderId: orderId.value,
-    amount: amount.value,
-    status: 'review',
-    reason: reason.value,
-    note: note.value,
-  }
-  store.cases.unshift(item)
-  router.push('/after-sales/' + item.id)
+async function load(silent = false) {
+  const id = ++requestId
+  if (!silent) error.value = ''
+  if (chat.value) return
+  if (!silent) loading.value = true
+  try {
+    const routeId = encodeURIComponent(route.params.id ?? '')
+    if (route.name === 'cases') {
+      const data = await store.privateRequest('/after-sales?page=' + page.value + '&size=10')
+      if (requestId === id) pageData.value = data
+    } else if (route.name === 'request') {
+      const [data, options] = await Promise.all([
+        store.privateRequest('/orders/' + routeId),
+        store.privateRequest('/orders/' + routeId + '/after-sales/options'),
+      ])
+      if (requestId === id) {
+        order.value = data
+        eligibility.value = options
+        if (!typeOptions.value.includes(type.value)) type.value = ''
+        if (typeOptions.value.length === 1 && !type.value) {
+          type.value = typeOptions.value[0]
+          if (type.value === 'RETURN_REFUND') received.value = 'YES'
+          if (type.value === 'INTERCEPT_REFUND') received.value = 'NO'
+        }
+      }
+    } else {
+      const data = await store.privateRequest('/after-sales/' + routeId)
+      if (requestId === id) sale.value = data
+    }
+  } catch (failure) {
+    if (requestId === id && !silent && failure.name !== 'AbortError') error.value = mallError(failure, '暂时无法读取售后信息。')
+  } finally { if (requestId === id) loading.value = false }
 }
 
-function append() {
-  Object.assign(sale.value, { status: 'review', note: note.value, files: files.value })
-  router.push('/after-sales/' + sale.value.id)
+watch(() => route.fullPath, () => {
+  page.value = 1
+  order.value = null
+  eligibility.value = null
+  sale.value = null
+  reason.value = ''
+  type.value = ''
+  received.value = ''
+  reasonCode.value = ''
+  supplement.value = ''
+  carrier.value = ''
+  trackingNo.value = ''
+  pending = null
+  void load()
+}, { immediate: true })
+
+let timer
+onMounted(() => {
+  timer = setInterval(() => {
+    if (!document.hidden && route.name === 'case' && sale.value?.status === 'REFUNDING') void load(true)
+  }, 5000)
+})
+onBeforeUnmount(() => { clearInterval(timer); requestId++ })
+
+function turn(target) {
+  page.value = target
+  void load()
 }
 
-function send() {
-  const content = draft.value.trim()
-  if (!content) return
-
-  messages.value.push(
-    ['我', content],
-    ['客服演示', '你可以打开订单详情查看当前状态。']
-  )
-  draft.value = ''
+async function submit() {
+  const text = reason.value.trim()
+  if (!canApply.value || busy.value || !typeOptions.value.includes(type.value) || !reasonOptions.value.some(item => item.code === reasonCode.value) || (requiresNote.value && !text)) return
+  const path = route.fullPath
+  const body = { type: type.value, reasonCode: reasonCode.value, note: text || undefined }
+  const signature = JSON.stringify(body)
+  if (pending?.signature !== signature) pending = { signature, key: crypto.randomUUID() }
+  busy.value = true
+  error.value = ''
+  try {
+    const result = await store.privateRequest('/orders/' + encodeURIComponent(order.value.orderNo) + '/after-sales', {
+      method: 'POST', headers: { 'Idempotency-Key': pending.key }, body,
+    })
+    if (route.fullPath === path) await router.replace({ name: 'case', params: { id: result.requestId } })
+  } catch (failure) {
+    if (route.fullPath !== path || failure.name === 'AbortError') return
+    if (failure.status === 409) await load()
+    error.value = failure.code === 'AFTER_SALE_EXPIRED' ? unavailableNames.AFTER_SALE_EXPIRED : mallError(failure, '暂时无法确认申请结果，可用原理由重试。')
+  } finally { busy.value = false }
+}
+async function updateSale(action, body) {
+  if (busy.value || !sale.value?.requestId) return
+  const path = route.fullPath
+  busy.value = true
+  error.value = ''
+  try {
+    const result = await store.privateRequest('/after-sales/' + encodeURIComponent(sale.value.requestId) + action, { method: 'POST', body })
+    if (route.fullPath !== path) return
+    if (result?.requestId) sale.value = result
+    await load(true)
+    supplement.value = ''
+    carrier.value = ''
+    trackingNo.value = ''
+  } catch (failure) {
+    if (route.fullPath !== path || failure.name === 'AbortError') return
+    if (failure.status === 409) await load(true)
+    error.value = mallError(failure, '暂时无法确认提交结果，请刷新后核对。')
+  } finally { busy.value = false }
 }
 </script>
 
 <template>
-  <!-- 售后记录列表 -->
-  <template v-if="route.name === 'cases'">
-    <Breadcrumbs :parents="[['我的账户', '/account']]" current="我的售后" />
-    <h1 class="page-title">我的售后</h1>
-
-    <div class="account-layout">
-      <AccountSidebar />
-
-      <section class="panel">
-        <h3>售后记录</h3>
-        <p v-if="!store.cases.length">还没有售后记录。</p>
-        <div
-          v-for="item in store.cases"
-          :key="item.id"
-          class="line-item"
-        >
-          <div class="grow">
-            <b>{{ item.id }}</b><br>
-            <small>关联订单 {{ item.orderId }}</small>
-          </div>
-          <strong>¥{{ item.amount.toLocaleString() }}</strong>
-          <span class="badge amber">{{ statuses[item.status][0] }}</span>
-          <RouterLink class="btn outline" :to="'/after-sales/' + item.id">查看进度</RouterLink>
+  <Breadcrumbs :parents="[['我的账户', '/account'], ...(['case','request'].includes(route.name) ? [['我的售后','/after-sales']] : [])]" :current="pageTitle" />
+  <h1 class="page-title">{{ pageTitle }}</h1>
+  <div class="account-layout">
+    <AccountSidebar />
+    <BuyerChat v-if="chat" :key="route.fullPath" :order-no="route.name === 'chat' ? route.params.id : undefined"
+      :request-id="typeof route.query.requestId === 'string' ? route.query.requestId : undefined" />
+    <section v-else class="panel stack">
+      <p v-if="error" role="alert">{{ error }} <button type="button" class="btn outline" @click="load()">刷新</button></p>
+      <p v-if="loading" role="status">正在读取售后信息…</p>
+      <template v-else-if="route.name === 'cases'">
+        <p v-if="!pageData?.items.length">还没有售后记录。</p>
+        <div v-for="item in pageData?.items" :key="item.requestId" class="between ruled">
+          <div><b>{{ item.requestId }}</b><p>{{ item.orderNo }} · {{ refundLabel(item.status) }}</p></div>
+          <strong>¥{{ item.amount ?? '—' }}</strong>
+          <RouterLink class="btn outline" :to="{ name: 'case', params: { id: item.requestId } }">查看进度</RouterLink>
         </div>
-      </section>
-    </div>
-  </template>
-
-  <template v-else>
-    <Breadcrumbs :parents="breadcrumbs" :current="pageTitles[route.name]" />
-
-    <div class="between page-title">
-      <h1>{{ pageTitles[route.name] }}</h1>
-      <span v-if="reference">{{ sale ? '售后单号　' + sale.id : '订单号　' + orderId }}</span>
-    </div>
-
-    <div v-if="!reference || (['case', 'materials'].includes(route.name) && !sale) || (route.name === 'request' && !eligible)" class="panel empty">
-      <h2>{{ route.name === 'request' && reference ? '当前订单状态暂不可申请此类退款' : '未找到记录或记录不可查看' }}</h2>
-      <RouterLink class="btn" to="/orders">返回我的订单</RouterLink>
-    </div>
-
-    <div v-else class="split" :class="{ 'chat-layout': route.name === 'chat' }">
-      <!-- 申请售后 -->
-      <form v-if="route.name === 'request'" class="panel stack" @submit.prevent="submit">
-        <h3>填写申请</h3>
-        <hr>
-        <label>售后类型<input value="仅退款（未发货）" readonly></label>
-        <div class="fields">
-          <label>
-            申请原因
-            <select v-model="reason" required>
-              <option disabled value="">请选择原因</option>
-              <option>不再需要商品</option>
-              <option>收货信息有误</option>
-              <option>其他原因</option>
+        <div v-if="last > 1" class="between">
+          <button class="btn outline" :disabled="page===1" @click="turn(page-1)">上一页</button><span>{{ page }} / {{ last }}</span>
+          <button class="btn outline" :disabled="page===last" @click="turn(page+1)">下一页</button>
+        </div>
+      </template>
+      <template v-else-if="route.name === 'request' && order">
+        <h2>整单售后</h2>
+        <p>订单 {{ order.orderNo }} · 订单金额 ¥{{ order.payable }}</p>
+        <ul><li v-for="item in order.items" :key="item.productId">{{ item.name }} × {{ item.quantity }}</li></ul>
+        <p v-if="deadline">申请截止　{{ localTime(deadline) }}</p>
+        <form v-if="canApply && typeOptions.length" class="stack" @submit.prevent="submit">
+          <label v-if="receivedOptions.length">是否收到商品
+            <select v-model="received" required :disabled="busy"><option value="">请选择</option>
+              <option v-for="[key, label] in receivedOptions" :key="key" :value="key">{{ label }}</option>
             </select>
           </label>
-          <label>申请金额<input :value="'¥' + amount" readonly></label>
-        </div>
-        <label>
-          补充说明（选填）
-          <textarea v-model="note" rows="3" maxlength="500"></textarea>
-        </label>
-        <p>提交后进入人工审核，可在「我的售后」查看进度。</p>
-        <button class="btn">提交售后申请</button>
-      </form>
-
-      <!-- 补充材料 -->
-      <form v-else-if="route.name === 'materials'" class="panel stack" @submit.prevent="append">
-        <span class="badge amber">待补材料</span>
-        <h2>{{ statuses.materials[1] }}</h2>
-        <p class="notice">{{ statuses.materials[2] }}</p>
-        <label>
-          补充说明
-          <textarea v-model="note" rows="4" required maxlength="500"></textarea>
-        </label>
-        <label>
-          相关凭证（选填）
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            @change="files = Array.from($event.target.files, file => file.name)"
-          >
-        </label>
-        <button class="btn">提交补充材料</button>
-      </form>
-
-      <!-- 售后详情 -->
-      <section v-else-if="route.name === 'case'" class="panel stack">
-        <span class="badge amber">{{ status[0] }}</span>
-        <h2>{{ status[1] }}</h2>
-        <p>{{ status[2] }}</p>
-        <hr>
-        <h3>处理记录</h3>
-        <ol class="timeline">
-          <li>
-            <b>{{ status[0] }}</b><br>
-            <small>{{ status[2] }}</small>
-          </li>
-          <li>
-            <b>提交申请</b><br>
-            <small>{{ sale.reason }}</small>
-          </li>
-        </ol>
-        <RouterLink
-          v-if="status === statuses.materials"
-          class="btn"
-          :to="'/after-sales/' + sale.id + '/materials'"
-        >
-          补充材料
-        </RouterLink>
-        <RouterLink v-else class="btn outline" to="/after-sales">返回我的售后</RouterLink>
-      </section>
-
-      <!-- 订单客服 -->
-      <section v-else class="panel stack chat">
-        <h3 class="chat-title">
-          <span class="chat-mark" aria-hidden="true">山</span>见山客服 Agent
-        </h3>
-        <hr>
-        <div class="messages" aria-live="polite">
-          <div v-for="([who, msg], index) in messages" :key="index" :class="{ mine: who === '我' }">
-            <small>{{ who }}</small>
-            <p>{{ msg }}</p>
-          </div>
-        </div>
-        <form class="composer" @submit.prevent="send">
-          <input
-            v-model="draft"
-            placeholder="输入你的问题…"
-            aria-label="输入你的问题"
-            maxlength="500"
-            required
-          >
-          <button class="btn">发送</button>
+          <label>售后类型<select v-model="type" required :disabled="busy || (receivedOptions.length > 0 && !received)">
+            <option value="">请选择</option><option v-for="key in availableTypes" :key="key" :value="key">{{ refundTypes[key] || key }}</option>
+          </select></label>
+          <label>申请原因<select v-model="reasonCode" required :disabled="busy || !type">
+            <option value="">请选择</option><option v-for="item in reasonOptions" :key="item.code" :value="item.code">{{ item.label }}</option>
+          </select></label>
+          <label>补充说明<textarea v-model="reason" maxlength="1000" :required="requiresNote" rows="4" :disabled="busy"></textarea></label>
+          <button class="btn" :disabled="busy || !type || !reasonCode || (requiresNote && !reason.trim())">提交售后申请</button>
         </form>
-      </section>
-
-      <aside class="summary stack">
-        <h3>{{ route.name === 'chat' ? '当前咨询的订单' : '关联订单' }}</h3>
-        <div class="line-item">
-          <img :src="reference.image" alt="">
-          <b>{{ reference.name }}</b>
+        <p v-else>{{ unavailableMessage }}</p>
+        <RouterLink v-if="!canApply" :to="{ name: 'cases' }">查看我的售后 →</RouterLink>
+        <RouterLink :to="{ name: 'chat', params: { id: order.orderNo } }">联系人工客服 →</RouterLink>
+      </template>
+      <template v-else-if="sale">
+        <h2>{{ refundLabel(sale.status) }}</h2>
+        <p>售后单 {{ sale.requestId }} · 订单 {{ sale.orderNo }}</p>
+        <p>申请金额 ¥{{ sale.amount ?? '—' }}</p>
+        <p>售后类型　{{ refundTypes[sale.type] || sale.requestType || '—' }}</p>
+        <p>申请原因　{{ reasonNames[sale.reasonCode] || sale.reason || '—' }}</p>
+        <p v-if="sale.buyerNote">申请说明　{{ sale.buyerNote }}</p>
+        <p v-if="sale.supplementNote">已补充　{{ sale.supplementNote }}</p>
+        <p v-if="sale.returnAddress">退货地址　{{ sale.returnAddress.name }} {{ sale.returnAddress.phone }}<br>{{ sale.returnAddress.address }}</p>
+        <p v-if="sale.returnTrackingNo">退件物流　{{ sale.returnCarrier }} {{ sale.returnTrackingNo }}</p>
+        <p v-if="sale.status === 'WAITING_INTERCEPT'">商家正在核实拦截或拒收退回，结果会在这里更新。</p>
+        <p v-if="sale.returnTrackingNo && sale.status === 'RETURN_IN_TRANSIT'">已登记运单，等待商家收到退件并验收。</p>
+        <p v-if="sale.returnReceivedAt">退件核实时间　{{ localTime(sale.returnReceivedAt) }}</p>
+        <p v-if="sale.returnNote">退件核实说明　{{ sale.returnNote }}</p>
+        <form v-if="sale.actions?.includes('SUPPLEMENT')" class="stack" @submit.prevent="updateSale('/supplement', { note: supplement.trim() })">
+          <label>补充说明<textarea v-model="supplement" rows="3" maxlength="1000" required :disabled="busy"></textarea></label>
+          <button class="btn" :disabled="busy || !supplement.trim()">提交补充说明</button>
+        </form>
+        <form v-if="sale.actions?.includes('SUBMIT_RETURN')" class="stack" @submit.prevent="updateSale('/return-shipment', { carrier: carrier.trim(), trackingNo: trackingNo.trim() })">
+          <label>退件承运商<input v-model="carrier" maxlength="64" required :disabled="busy"></label>
+          <label>退件运单号<input v-model.trim="trackingNo" maxlength="64" pattern="[A-Za-z0-9\-]+" required :disabled="busy"></label>
+          <button class="btn" :disabled="busy || !carrier.trim() || !trackingNo.trim()">提交寄回信息</button>
+        </form>
+        <p>申请时间　{{ localTime(sale.createdAt) }}</p>
+        <p v-if="sale.requestedDeadlineAt">申请时的售后截止　{{ localTime(sale.requestedDeadlineAt) }}</p>
+        <p v-if="sale.reviewedAt">审核时间　{{ localTime(sale.reviewedAt) }}</p>
+        <p v-if="sale.handlingNote">审核说明　{{ sale.handlingNote }}</p>
+        <p v-if="sale.refundedAt">退款完成时间　{{ localTime(sale.refundedAt) }}</p>
+        <div class="actions">
+          <button class="btn outline" @click="load()">刷新进度</button>
+          <RouterLink v-if="sale.orderNo" class="btn outline" :to="{ name: 'chat', params: { id: sale.orderNo }, query: { requestId: sale.requestId } }">联系人工客服</RouterLink>
         </div>
-        <div class="between">
-          <span>订单号</span>
-          <b>{{ orderId }}</b>
-        </div>
-        <div v-if="route.name === 'chat'" class="between">
-          <span>订单状态</span>
-          <b>{{ order.status }}</b>
-        </div>
-        <div class="between">
-          <span>订单金额</span>
-          <b>¥{{ amount.toLocaleString() }}</b>
-        </div>
-        <RouterLink v-if="route.name === 'chat'" :to="'/orders/' + orderId" class="btn outline">
-          查看订单详情
-        </RouterLink>
-        <RouterLink v-else :to="'/orders/' + orderId + '/support'" class="btn outline">
-          联系订单客服
-        </RouterLink>
-      </aside>
-    </div>
-  </template>
+      </template>
+    </section>
+  </div>
 </template>

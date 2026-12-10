@@ -48,3 +48,6 @@ export const adminProductRequest = (suffix = '', method, body) => request('/api/
 export const adminCategoryRequest = (suffix = '', method, body) => request('/api/admin/product-categories' + suffix, method, body)
 
 export const adminOrderRequest = (suffix = '', method, body) => request('/api/admin/orders' + suffix, method, body)
+
+export const adminSupport = (path, method, body) => request('/api/admin/support' + path, method, body)
+export const adminRefund = (path = '', method, body) => request('/api/admin/after-sales' + path, method, body)

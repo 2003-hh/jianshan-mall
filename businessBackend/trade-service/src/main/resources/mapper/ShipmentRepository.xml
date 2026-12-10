@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.teachdemo.trade.repository.ShipmentRepository">
+  <sql id="activeAfterSale">
+    EXISTS (SELECT 1 FROM after_sale_request a WHERE a.order_no=order_header.order_no AND a.submit_key IS NOT NULL
+      AND a.status IN ('PENDING_REVIEW','NEEDS_INFO','WAITING_RETURN','RETURN_IN_TRANSIT','WAITING_INTERCEPT','REFUNDING','NEEDS_REVIEW'))
+  </sql>
   <sql id="blocked">
     (EXISTS (SELECT 1 FROM after_sale_request r WHERE r.order_no=order_header.order_no
       AND r.request_type='REFUND' AND (r.status IS NULL OR r.status NOT IN
@@ -27,6 +31,7 @@
   <select id="dueReceipts" resultType="string">
     SELECT order_no FROM order_header WHERE status='SHIPPED' AND source IS NOT NULL
       AND payment_status='PAID' AND receipt_due_at &lt;= UTC_TIMESTAMP(6)
+      AND NOT <include refid="activeAfterSale"/>
     ORDER BY receipt_due_at,id LIMIT 30
   </select>
   <select id="now" resultType="java.time.LocalDateTime">SELECT UTC_TIMESTAMP(6)</select>
@@ -58,7 +63,7 @@
   </update>
   <update id="signOrder">
     UPDATE order_header SET fulfillment_status='DELIVERED',delivered_at=#{now},updated_at=#{now},version=version+1,
-      receipt_due_at=CASE WHEN status='SHIPPED' THEN #{due} ELSE receipt_due_at END
+      receipt_due_at=#{due},after_sale_deadline_at=DATE_ADD(#{due},INTERVAL after_sale_window_seconds SECOND)
     WHERE id=#{id} AND status IN ('SHIPPED','COMPLETED') AND delivered_at IS NULL
   </update>
   <update id="confirmReceipt">
@@ -66,6 +71,8 @@
       updated_at=#{now},version=version+1
     WHERE id=#{id} AND status='SHIPPED' AND payment_status='PAID' AND receipt_confirmed_at IS NULL
       AND source IS NOT NULL
-    <if test="source == 'SYSTEM'">AND receipt_due_at &lt;= #{now}</if>
+    <if test="source == 'SYSTEM'">
+      AND receipt_due_at &lt;= #{now} AND NOT <include refid="activeAfterSale"/>
+    </if>
   </update>
 </mapper>

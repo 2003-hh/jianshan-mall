@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.trade.repository.RefundRepository">
+  <sql id="requestColumns">
+    a.id,a.request_id,a.order_no,a.user_id,a.request_type,a.status,a.amount,a.reason,a.handling_note,
+    a.created_at,a.reviewed_at,r.refunded_at,r.refund_no,r.stock_release_status,a.submit_key,
+    a.sale_type,a.reason_code,a.buyer_note,a.supplement_note,a.requested_deadline_at,a.review_action,
+    a.return_name,a.return_phone,a.return_address,a.return_carrier,a.return_tracking_no,a.return_received_at,
+    a.return_note,a.restock
+  </sql>
+  <sql id="fromRequest">
+    FROM after_sale_request a LEFT JOIN refund_transaction r ON r.after_sale_request_id=a.id
+  </sql>
+  <sql id="filters">
+    <where>
+      <if test="user != null">a.user_id=#{user}</if>
+      <if test="status != null">AND a.status=#{status}</if>
+    </where>
+  </sql>
+  <select id="request" resultType="com.teachdemo.trade.entity.RefundRows$Request">
+    SELECT <include refid="requestColumns"/> <include refid="fromRequest"/> WHERE a.request_id=#{requestId}
+  </select>
+  <select id="now" resultType="java.time.LocalDateTime">SELECT UTC_TIMESTAMP(6)</select>
+  <select id="requestByKey" resultType="com.teachdemo.trade.entity.RefundRows$Request">
+    SELECT <include refid="requestColumns"/> <include refid="fromRequest"/> WHERE a.user_id=#{user} AND a.submit_key=#{key}
+  </select>
+  <select id="active" resultType="com.teachdemo.trade.entity.RefundRows$Request">
+    SELECT <include refid="requestColumns"/> <include refid="fromRequest"/> WHERE a.order_no=#{orderNo}
+      AND a.request_type='REFUND' AND a.submit_key IS NOT NULL AND a.status&lt;&gt;'REJECTED' ORDER BY a.id DESC LIMIT 1
+  </select>
+  <select id="list" resultType="com.teachdemo.trade.entity.RefundRows$Request">
+    SELECT <include refid="requestColumns"/> <include refid="fromRequest"/> <include refid="filters"/>
+    ORDER BY a.id DESC LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM after_sale_request a <include refid="filters"/>
+  </select>
+  <insert id="apply">
+    INSERT INTO after_sale_request(request_id,order_no,user_id,amount,reason,request_type,status,
+      submit_key,created_at,updated_at,user_confirmed,sale_type,reason_code,buyer_note,requested_deadline_at)
+    VALUES (#{requestId},#{orderNo},#{user},#{amount},#{reason},'REFUND','PENDING_REVIEW',
+      #{key},UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),b'1',#{type},#{reasonCode},#{note},#{deadline})
+  </insert>
+  <update id="review">
+    UPDATE after_sale_request SET reviewed_by=#{reviewer},status=#{status},handling_note=#{note},
+      review_action=#{decision},reviewed_at=UTC_TIMESTAMP(6),updated_at=UTC_TIMESTAMP(6)
+    <if test="address != null">
+      ,return_name=#{address.name},return_phone=#{address.phone},return_address=#{address.address}
+    </if>
+    WHERE id=#{id} AND status=#{old} AND submit_key IS NOT NULL
+  </update>
+  <update id="supplement">
+    UPDATE after_sale_request SET supplement_note=#{note},status='PENDING_REVIEW',updated_at=UTC_TIMESTAMP(6)
+    WHERE id=#{id} AND status='NEEDS_INFO'
+  </update>
+  <update id="returnShipment">
+    UPDATE after_sale_request SET return_carrier=#{carrier},return_tracking_no=#{trackingNo},
+      status='RETURN_IN_TRANSIT',updated_at=UTC_TIMESTAMP(6)
+    WHERE id=#{id} AND status='WAITING_RETURN'
+  </update>
+  <update id="confirmReturn">
+    UPDATE after_sale_request SET return_received_at=UTC_TIMESTAMP(6),return_received_by=#{reviewer},
+      restock=#{restock},return_note=#{note},status='REFUNDING',updated_at=UTC_TIMESTAMP(6)
+    WHERE id=#{id} AND status=#{old} AND return_received_at IS NULL
+  </update>
+  <update id="saleStatus">
+    UPDATE after_sale_request SET status=#{status},updated_at=UTC_TIMESTAMP(6) WHERE id=#{id} AND status=#{old}
+  </update>
+  <insert id="createTask">
+    INSERT INTO refund_transaction(after_sale_request_id,payment_id,refund_no,amount,status,action,next_action_at,updated_at)
+    VALUES (#{saleId},#{paymentId},#{refundNo},#{amount},'REFUNDING','SUBMIT',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+  </insert>
+  <sql id="taskColumns">
+    r.id,a.id AS sale_id,a.order_no,r.refund_no,r.amount,r.action,r.attempt_count,p.payment_no,p.channel_trade_no,
+    COALESCE(a.restock,a.sale_type IS NULL OR a.sale_type='REFUND_ONLY') AS release_stock
+  </sql>
+  <sql id="fromTask">
+    FROM refund_transaction r JOIN after_sale_request a ON a.id=r.after_sale_request_id
+    JOIN payment_transaction p ON p.id=r.payment_id
+  </sql>
+  <select id="task" resultType="com.teachdemo.trade.entity.RefundRows$Task">
+    SELECT <include refid="taskColumns"/> <include refid="fromTask"/> WHERE r.id=#{id}
+  </select>
+  <select id="due" resultType="com.teachdemo.trade.entity.RefundRows$Task">
+    SELECT <include refid="taskColumns"/> <include refid="fromTask"/>
+    WHERE r.next_action_at&lt;=UTC_TIMESTAMP(6)
+      <choose><when test="moneyEnabled">AND r.action IN ('SUBMIT','QUERY','RELEASE')</when>
+      <otherwise>AND r.action='RELEASE'</otherwise></choose>
+    ORDER BY r.next_action_at,r.id LIMIT 10
+  </select>
+  <update id="claim">
+    UPDATE refund_transaction SET attempt_count=attempt_count+1,updated_at=UTC_TIMESTAMP(6),
+      next_action_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 45 SECOND),
+      action=IF(action='SUBMIT','QUERY',action)
+    WHERE id=#{task.id} AND action=#{task.action} AND attempt_count=#{task.attempt} AND next_action_at&lt;=UTC_TIMESTAMP(6)
+  </update>
+  <update id="completeOrder">
+    UPDATE order_header SET status='REFUNDED',cancel_allowed=b'0',updated_at=UTC_TIMESTAMP(6),version=version+1,
+      has_after_sale_request=b'1'
+    WHERE id=#{id} AND payment_status='PAID' AND EXISTS (
+      SELECT 1 FROM after_sale_request a WHERE a.id=#{saleId} AND a.order_no=order_header.order_no AND a.status='REFUNDING'
+      AND ((COALESCE(a.sale_type,'REFUND_ONLY')='REFUND_ONLY'
+        AND order_header.status IN ('PAID_PENDING_SHIPMENT','PENDING_SHIPMENT')
+        AND order_header.shipped_at IS NULL AND order_header.logistics_no IS NULL)
+      OR (a.sale_type IN ('INTERCEPT_REFUND','RETURN_REFUND') AND a.return_received_at IS NOT NULL
+        AND order_header.status IN ('SHIPPED','COMPLETED'))))
+  </update>
+  <update id="success">
+    UPDATE refund_transaction SET status='SUCCEEDED',action=IF(#{releaseStock},'RELEASE','NONE'),
+      stock_release_status=IF(#{releaseStock},'PENDING','SKIPPED'),
+      channel_ref=#{ref},refunded_at=COALESCE(#{time},UTC_TIMESTAMP(6)),last_error_code=NULL,attempt_count=0,
+      next_action_at=IF(#{releaseStock},UTC_TIMESTAMP(6),NULL),updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
+  </update>
+  <update id="defer">
+    UPDATE refund_transaction SET status=#{status},action=#{action},last_error_code=#{error},
+      next_action_at=IF(#{action}='NONE',NULL,DATE_ADD(UTC_TIMESTAMP(6),INTERVAL #{delay} SECOND)),
+      updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
+  </update>
+  <update id="recheck">
+    UPDATE refund_transaction SET status='REFUNDING',action='QUERY',next_action_at=UTC_TIMESTAMP(6),
+      attempt_count=0,updated_at=UTC_TIMESTAMP(6) WHERE after_sale_request_id=#{saleId} AND status='NEEDS_REVIEW'
+  </update>
+  <update id="stockReleased">
+    UPDATE refund_transaction SET action='NONE',stock_release_status='RELEASED',next_action_at=NULL,
+      last_error_code=NULL,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
+  </update>
+</mapper>

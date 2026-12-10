@@ -158,6 +158,6 @@ class PaymentServiceTest {
         var now = LocalDateTime.now(ZoneOffset.UTC);
         return new OrderRow(1, "JM-TEST", "buyer", status, paymentStatus, "BUY_NOW", null, null, null,
             new BigDecimal("59.70"), null, null, null, null, null, now, now, null, now.plusSeconds(secondsLeft),
-            null, null, null, 0, started ? now : null, null, null, null, null, null, null, null, false);
+            null, null, null, 0, started ? now : null, null, null, null, null, null, null, null, false, false, null, false);
     }
 }

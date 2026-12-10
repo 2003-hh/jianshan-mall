@@ -1,5 +1,5 @@
 export const orderStatuses = {
-  CREATING: '创建中', CREATE_FAILED: '创建失败', PENDING_PAYMENT: '待付款',
+  REFUNDED: '已退款', CREATING: '创建中', CREATE_FAILED: '创建失败', PENDING_PAYMENT: '待付款',
   CLOSING: '取消处理中', CANCELLED: '已取消', PAID_PENDING_SHIPMENT: '待发货',
   PENDING_SHIPMENT: '待发货', SHIPPED: '待收货', DELIVERED: '已完成', COMPLETED: '已完成',
 }

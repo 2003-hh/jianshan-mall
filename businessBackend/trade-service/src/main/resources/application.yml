@@ -33,6 +33,15 @@ trade:
     step-seconds: ${TRADE_SHIPMENT_STEP_SECONDS:60}
     receipt-seconds: ${TRADE_RECEIPT_CONFIRM_SECONDS:864000}
     controls-enabled: ${TRADE_SHIPMENT_CONTROLS_ENABLED:false}
+  support:
+    allowed-origins: ${TRADE_SUPPORT_ALLOWED_ORIGINS:http://127.0.0.1:5174,http://localhost:5174,http://127.0.0.1:5175,http://localhost:5175}
+    capacity: ${TRADE_SUPPORT_CAPACITY:1}
+    offline-grace-seconds: ${TRADE_SUPPORT_OFFLINE_GRACE_SECONDS:120}
+    invitation-seconds: ${TRADE_SUPPORT_INVITATION_SECONDS:120}
+  refund:
+    enabled: ${TRADE_REFUND_ENABLED:false}
+    max-attempts: ${TRADE_REFUND_MAX_ATTEMPTS:8}
+    window-seconds: ${TRADE_AFTER_SALE_WINDOW_SECONDS:604800}
   alipay:
     enabled: ${TRADE_ALIPAY_ENABLED:false}
     app-id: ${TRADE_ALIPAY_APP_ID:}

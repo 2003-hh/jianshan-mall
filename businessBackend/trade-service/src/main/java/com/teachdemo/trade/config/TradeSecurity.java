@@ -29,9 +29,11 @@ class TradeSecurity {
     @Bean
     SecurityFilterChain security(HttpSecurity http, UpstreamClient upstream, ObjectMapper json) throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
-        var admin = paths.matcher("/api/admin/orders/**");
+        var admin = new OrRequestMatcher(paths.matcher("/api/admin/orders/**"), paths.matcher("/api/admin/support/**"),
+            paths.matcher("/api/admin/after-sales/**"));
         var trade = new OrRequestMatcher(paths.matcher("/api/mall/cart/**"), paths.matcher("/api/mall/checkout/preview"),
-            paths.matcher("/api/mall/orders/**"), admin);
+            paths.matcher("/api/mall/orders/**"), paths.matcher("/api/mall/support/**"),
+            paths.matcher("/api/mall/after-sales/**"), admin);
         http.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .requestCache(cache -> cache.disable()).formLogin(form -> form.disable()).httpBasic(basic -> basic.disable())
             .logout(logout -> logout.disable())

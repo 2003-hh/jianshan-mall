@@ -8,7 +8,12 @@
     version, payment_started_at, logistics_no, shipped_at, delivered_at, receipt_due_at,
     receipt_confirmed_at, receipt_source,
     (SELECT stage FROM order_shipment WHERE order_id=order_header.id) AS shipment_stage,
-    <include refid="com.teachdemo.trade.repository.ShipmentRepository.blocked"/> AS fulfillment_blocked
+    <include refid="com.teachdemo.trade.repository.ShipmentRepository.blocked"/> AS fulfillment_blocked,
+    EXISTS (SELECT 1 FROM payment_transaction p WHERE p.order_id=order_header.id AND p.status='SUCCEEDED'
+      AND p.channel='ALIPAY_SANDBOX' AND p.channel_trade_no IS NOT NULL AND p.channel_trade_no&lt;&gt;''
+      AND p.currency='CNY' AND p.amount=order_header.total_amount AND p.amount&gt;0) AS refundable_payment,
+    after_sale_deadline_at,
+    <include refid="com.teachdemo.trade.repository.ShipmentRepository.activeAfterSale"/> AS active_after_sale
   </sql>
   <sql id="filters">
     <where>
@@ -67,11 +72,12 @@
   <insert id="insert">
     INSERT INTO order_header (order_no,user_id,status,payment_status,source,idempotency_key,request_digest,
       subtotal,freight,total_amount,address_id,recipient_name,recipient_phone,recipient_region,recipient_street,
-      customer_name,created_at,updated_at,cancel_allowed,next_action_at)
+      customer_name,created_at,updated_at,cancel_allowed,next_action_at,after_sale_window_seconds)
     VALUES (#{order.orderNo},#{order.userId},'CREATING','UNPAID',#{order.quote.mode},#{order.key},#{order.digest},
       #{order.quote.subtotal},#{order.quote.freight},#{order.quote.payable},#{order.quote.address.id},
       #{order.quote.address.name},#{order.quote.address.phone},#{order.quote.address.region},#{order.quote.address.street},
-      #{order.quote.address.name},UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),b'0',DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 10 SECOND))
+      #{order.quote.address.name},UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),b'0',DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 10 SECOND),
+      #{order.afterSaleWindowSeconds})
   </insert>
   <insert id="insertItems">
     INSERT INTO order_item (order_id,product_id,product_code,product_name,image_url,quantity,unit_price,
