@@ -40,16 +40,15 @@ let pollsRemaining = 0
 const pollDelay = 5000
 const pollLimit = 12
 let requestId = 0
-const list = computed(() => ['orders', 'order-support'].includes(route.name))
+const list = computed(() => route.name === 'orders')
 const visibleOrders = computed(() => (result.value?.items ?? []).map(item => {
   const known = currentPaymentOrder.value
   if (item.orderNo !== known?.orderNo) return item
   if (item.paymentStatus === 'PAID' && known.paymentStatus !== 'PAID') return item
   return known.paymentStatus === 'PAID' || (known.version ?? 0) >= (item.version ?? 0) ? known : item
 }))
-const selectingOrder = computed(() => route.name === 'order-support')
 const lastPage = computed(() => Math.max(1, Math.ceil((result.value?.total ?? 0) / 10)))
-const tabs = ['', 'PENDING_PAYMENT', 'PAID_PENDING_SHIPMENT', 'SHIPPED', 'COMPLETED', 'CANCELLED']
+const tabs = ['', 'PENDING_PAYMENT', 'PAID_PENDING_SHIPMENT', 'SHIPPED', 'COMPLETED', 'CANCELLED', 'REFUNDED']
 const statusLabel = status => orderStatuses[status] || status
 const breadcrumbs = computed(() => {
   const parents = [['我的账户', '/account']]
@@ -65,7 +64,7 @@ async function load(checkPayment = true) {
   try {
     if (list.value) {
       const query = new URLSearchParams({ page: page.value, size: 10 })
-      if (route.query.status && !selectingOrder.value) query.set('status', route.query.status)
+      if (route.query.status) query.set('status', route.query.status)
       const data = await store.privateRequest('/orders?' + query)
       if (id !== requestId) return
       result.value = data
@@ -294,21 +293,20 @@ async function cancelOrder() {
 </script>
 
 <template>
-  <Breadcrumbs :parents="breadcrumbs" :current="{ orders: '我的订单', 'order-support': '订单客服', order: '订单详情', logistics: '物流详情' }[route.name]" />
+  <Breadcrumbs :parents="breadcrumbs" :current="{ orders: '我的订单', order: '订单详情', logistics: '物流详情' }[route.name]" />
 
   <template v-if="list">
-    <h1 class="page-title">{{ selectingOrder ? '订单客服' : '我的订单' }}</h1>
+    <h1 class="page-title">我的订单</h1>
     <div class="account-layout">
       <AccountSidebar />
       <section class="panel">
-        <section v-if="returningOrder && !selectingOrder" class="panel stack payment-return" aria-label="刚才的付款">
+        <section v-if="returningOrder" class="panel stack payment-return" aria-label="刚才的付款">
           <div class="between"><h2>刚才的付款</h2><RouterLink :to="{ name: 'order', params: { id: returningOrder } }">查看订单</RouterLink></div>
           <small>订单号　{{ returningOrder }}</small>
           <PaymentControls :action="action" :activity="activity" :paid="paid" :error="paymentError" :can-check="canCheck" :unavailable="action === 'NONE' && !paid"
             @pay="runPayment('start')" @check="refreshPayment" />
         </section>
-        <p v-if="selectingOrder">可查看本人订单。订单客服接入后可在这里选择咨询对象。</p>
-        <nav v-else class="tabs" aria-label="订单状态">
+        <nav class="tabs" aria-label="订单状态">
           <RouterLink v-for="key in tabs" :key="key"
             :class="{ active: (route.query.status || '') === key }"
             :to="{ name: 'orders', query: key ? { status: key } : {} }">
@@ -385,6 +383,15 @@ async function cancelOrder() {
         <PaymentControls v-if="route.name === 'order'" :action="action" :activity="activity" :paid="paid"
           :error="paymentError" :busy="busy" :can-check="canCheck" :unavailable="action === 'NONE' && order.status === 'PENDING_PAYMENT'"
           @pay="runPayment('start')" @check="refreshPayment" />
+        <template v-if="route.name === 'order'">
+          <RouterLink v-if="order.canRequestRefund" class="btn outline" :to="{ name: 'request', params: { id: order.orderNo } }">申请售后</RouterLink>
+          <RouterLink v-else-if="order.paymentStatus === 'PAID'" class="btn outline" :to="{ name: 'request', params: { id: order.orderNo } }">查看售后条件</RouterLink>
+          <p v-if="order.afterSaleDeadlineAt">售后申请截止　{{ localOrderTime(order.afterSaleDeadlineAt) }}</p>
+          <p v-if="!order.canRequestRefund && order.paymentStatus === 'PAID'">
+            {{ order.afterSaleDeadlineAt && Date.parse(order.afterSaleDeadlineAt) <= Date.now() ? '已超过售后申请期限。' : '当前订单暂无可发起的售后申请。' }}
+          </p>
+          <RouterLink class="text-button" :to="{ name: 'chat', params: { id: order.orderNo } }">联系人工客服 →</RouterLink>
+        </template>
         <p v-if="receiptError" role="alert">{{ receiptError }}</p>
         <button v-if="order.canConfirmReceipt" class="btn wide" :disabled="confirming" @click="receiptDialog.showModal()">确认收货</button>
         <p v-if="cancelError" role="alert">{{ cancelError }}</p>
@@ -418,4 +425,3 @@ async function cancelOrder() {
 .payment-return { margin-bottom: 20px; }
 .order-cancel-dialog { width: min(420px, calc(100% - 32px)); }
 </style>
-

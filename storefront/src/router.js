@@ -27,14 +27,14 @@ const router = createRouter({
     { path: '/addresses', name: 'addresses', component: account, meta: privatePage },
     { path: '/addresses/edit/:id?', name: 'address', component: account, meta: privatePage },
     { path: '/orders', name: 'orders', component: orders, meta: privatePage },
-    { path: '/order-support', name: 'order-support', component: orders, meta: privatePage },
+    { path: '/order-support', name: 'order-support', component: support, meta: privatePage },
     { path: '/orders/:id', name: 'order', component: orders, meta: privatePage },
     { path: '/orders/:id/logistics', name: 'logistics', component: orders, meta: privatePage },
     { path: '/orders/:id/support', name: 'chat', component: support, meta: privatePage },
     { path: '/orders/:id/after-sale', name: 'request', component: support, meta: privatePage },
     { path: '/after-sales', name: 'cases', component: support, meta: privatePage },
     { path: '/after-sales/:id', name: 'case', component: support, meta: privatePage },
-    { path: '/after-sales/:id/materials', name: 'materials', component: support, meta: privatePage },
+    { path: '/after-sales/:id/materials', redirect: to => ({ name: 'case', params: { id: to.params.id } }) },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
@@ -44,8 +44,8 @@ const titles = {
   cart: '查看购物车', checkout: '继续结算',
   account: '查看我的账户', addresses: '查看收货地址', address: '管理收货地址',
   orders: '查看我的订单', order: '查看订单详情', logistics: '查看订单物流',
-  'order-support': '联系订单客服', chat: '联系订单客服', request: '申请售后',
-  cases: '查看我的售后', case: '查看售后详情', materials: '补充售后材料',
+  'order-support': '联系人工客服', chat: '联系人工客服', request: '申请售后',
+  cases: '查看我的售后', case: '查看售后详情',
 }
 
 export function privateReminder(to, from, expired = false, offline = false) {

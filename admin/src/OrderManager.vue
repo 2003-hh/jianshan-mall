@@ -4,7 +4,7 @@ import ShipmentPanel from './ShipmentPanel.vue'
 import { adminOrderRequest } from './adminApi.js'
 
 const emit = defineEmits(['access-error'])
-const names = { CREATING: '创建中', CREATE_FAILED: '创建失败', PENDING_PAYMENT: '待付款', CLOSING: '取消处理中', CANCELLED: '已取消', PAID_PENDING_SHIPMENT: '待发货', SHIPPED: '待收货', COMPLETED: '已完成' }
+const names = { CREATING: '创建中', CREATE_FAILED: '创建失败', PENDING_PAYMENT: '待付款', CLOSING: '取消处理中', CANCELLED: '已取消', PAID_PENDING_SHIPMENT: '待发货', SHIPPED: '待收货', COMPLETED: '已完成', REFUNDED: '已退款' }
 const orderNo = ref('')
 const status = ref('')
 const page = ref(1)

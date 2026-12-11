@@ -1,5 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import SupportDesk from './SupportDesk.vue'
+import RefundManager from './RefundManager.vue'
 import OrderManager from './OrderManager.vue'
 import CategoryManager from './CategoryManager.vue'
 import { categoryRepository } from './categories.js'
@@ -25,12 +27,14 @@ const categoryError = ref('')
 const categoryLoading = ref(false)
 let categoryRequest = 0
 function currentView() {
+  if (location.hash === '#support') return 'support'
+  if (location.hash === '#refunds' || location.hash.startsWith('#refunds/')) return 'refunds'
   if (location.hash === '#categories') return 'categories'
   if (location.hash === '#orders' || location.hash.startsWith('#orders/')) return 'orders'
   return 'products'
 }
 const currentPage = ref(currentView())
-const sectionNames = { products: '商品管理', categories: '商品分类', orders: '订单管理' }
+const sectionNames = { products: '商品管理', categories: '商品分类', orders: '订单管理', support: '客服消息', refunds: '退款审核' }
 
 function navigate() {
   currentPage.value = currentView()
@@ -281,12 +285,16 @@ function money(price) {
         <a href="#products" :aria-current="currentPage === 'products' ? 'page' : undefined"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5M12 12v9M8 5.2l8 4.5"/></svg>商品管理</a>
         <a href="#categories" :aria-current="currentPage === 'categories' ? 'page' : undefined">商品分类</a>
         <a href="#orders" :aria-current="currentPage === 'orders' ? 'page' : undefined">订单管理</a>
+        <a href="#refunds" :aria-current="currentPage === 'refunds' ? 'page' : undefined">退款审核</a>
+        <a href="#support" :aria-current="currentPage === 'support' ? 'page' : undefined">客服消息</a>
       </nav>
       
     </aside>
     <main>
       <header class="topline"><span>工作台 <b>/</b> {{ sectionNames[currentPage] }}</span><button type="button" :disabled="busy" @click="logout">退出登录</button></header>
-      <OrderManager v-if="currentPage === 'orders'" @access-error="onCategoryError" />
+      <SupportDesk v-if="currentPage === 'support'" :user-id="user.userId" @access-error="onCategoryError" />
+      <RefundManager v-else-if="currentPage === 'refunds'" @access-error="onCategoryError" />
+      <OrderManager v-else-if="currentPage === 'orders'" @access-error="onCategoryError" />
       <CategoryManager v-else-if="currentPage === 'categories'" @access-error="onCategoryError" />
       <div v-else class="workspace">
         <div class="page-head">
