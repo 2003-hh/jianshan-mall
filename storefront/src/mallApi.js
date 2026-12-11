@@ -7,8 +7,8 @@ export function resetMallRequests() {
   csrfRequest = undefined
 }
 
-export async function mall(path, { method = 'GET', body, signal = context.signal } = {}) {
-  const headers = {}
+export async function mall(path, { method = 'GET', body, headers: extraHeaders, signal = context.signal } = {}) {
+  const headers = { ...extraHeaders }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET') {
     const { headerName, token } = await mallCsrf()

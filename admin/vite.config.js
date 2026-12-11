@@ -8,8 +8,12 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     proxy: {
+      '/api/admin/support': { target: gateway, ws: true },
+      '/api/admin/after-sales': gateway,
+
       '^/api/mall/products(?:[/?]|$)': products,
       '^/api/mall/product-categories(?:[?]|$)': products,
+      '/api/admin/orders': gateway,
       '/api/admin': products,
       '/api/mall': gateway,
       '^/products/.+\\.[a-zA-Z0-9]+(?:[?].*)?$': gateway,

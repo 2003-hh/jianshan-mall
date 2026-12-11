@@ -8,8 +8,6 @@ export const useStore = defineStore('storefront', {
   state: () => ({
     cartPage: null,
     addresses: [],
-    orders: [],
-    cases: [],
     user: null,
     sessionState: 'unknown',
     pendingPurchase: null,

@@ -19,33 +19,33 @@ const router = createRouter({
     { path: '/products/:id', name: 'product', component: shop },
     { path: '/cart', name: 'cart', component: checkout, meta: privatePage },
     { path: '/checkout', name: 'checkout', component: checkout, meta: privatePage },
-    { path: '/payment/:id', name: 'payment', component: checkout, meta: privatePage },
-    { path: '/payment/:id/result', name: 'result', component: checkout, meta: privatePage },
+    { path: '/payment/:id', redirect: to => ({ name: 'order', params: { id: to.params.id }, query: {} }) },
+    { path: '/payment/:id/result', redirect: to => ({ name: 'order', params: { id: to.params.id }, query: {} }) },
     { path: '/login', name: 'login', component: account },
     { path: '/register', name: 'register', component: account },
     { path: '/account', name: 'account', component: account, meta: privatePage },
     { path: '/addresses', name: 'addresses', component: account, meta: privatePage },
     { path: '/addresses/edit/:id?', name: 'address', component: account, meta: privatePage },
     { path: '/orders', name: 'orders', component: orders, meta: privatePage },
-    { path: '/order-support', name: 'order-support', component: orders, meta: privatePage },
+    { path: '/order-support', name: 'order-support', component: support, meta: privatePage },
     { path: '/orders/:id', name: 'order', component: orders, meta: privatePage },
     { path: '/orders/:id/logistics', name: 'logistics', component: orders, meta: privatePage },
     { path: '/orders/:id/support', name: 'chat', component: support, meta: privatePage },
     { path: '/orders/:id/after-sale', name: 'request', component: support, meta: privatePage },
     { path: '/after-sales', name: 'cases', component: support, meta: privatePage },
     { path: '/after-sales/:id', name: 'case', component: support, meta: privatePage },
-    { path: '/after-sales/:id/materials', name: 'materials', component: support, meta: privatePage },
+    { path: '/after-sales/:id/materials', redirect: to => ({ name: 'case', params: { id: to.params.id } }) },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
 
 let lastPublicPage = '/'
 const titles = {
-  cart: '查看购物车', checkout: '继续结算', payment: '查看付款页面', result: '查看支付结果',
+  cart: '查看购物车', checkout: '继续结算',
   account: '查看我的账户', addresses: '查看收货地址', address: '管理收货地址',
   orders: '查看我的订单', order: '查看订单详情', logistics: '查看订单物流',
-  'order-support': '联系订单客服', chat: '联系订单客服', request: '申请售后',
-  cases: '查看我的售后', case: '查看售后详情', materials: '补充售后材料',
+  'order-support': '联系人工客服', chat: '联系人工客服', request: '申请售后',
+  cases: '查看我的售后', case: '查看售后详情',
 }
 
 export function privateReminder(to, from, expired = false, offline = false) {

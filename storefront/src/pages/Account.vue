@@ -5,6 +5,7 @@ import AccountSidebar from '../AccountSidebar.vue'
 import Breadcrumbs from '../Breadcrumbs.vue'
 import { useStore } from '../store'
 import { returnTarget } from '../navigation'
+import { orderStatuses } from '../orderApi.js'
 import { mallError } from '../mallApi'
 
 const route = useRoute()
@@ -295,11 +296,11 @@ async function updateAddress(id, remove) {
           <hr>
           <div class="spec-row">
             <RouterLink
-              v-for="state in ['待付款', '待发货', '待收货', '已完成']"
+              v-for="state in ['PENDING_PAYMENT', 'PAID_PENDING_SHIPMENT', 'SHIPPED', 'COMPLETED']"
               :key="state"
               :to="{ name: 'orders', query: { status: state } }"
             >
-              {{ state }}
+              {{ orderStatuses[state] }}
             </RouterLink>
           </div>
         </section>
