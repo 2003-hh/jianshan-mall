@@ -1,0 +1,100 @@
+package com.teachdemo.trade.support;
+
+import com.teachdemo.trade.shared.ApiResponse;
+import com.teachdemo.trade.shared.TradeException;
+import com.teachdemo.trade.support.SupportData.*;
+import java.util.List;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import static com.teachdemo.trade.shared.ApiResponse.ok;
+
+@RestController
+class SupportController {
+    private static final String BUYER = "/api/mall/support";
+    private static final String ADMIN = "/api/admin/support";
+    private static final String CONV = "/conversations/{id}";
+    private final SupportService support;
+
+    SupportController(SupportService support) { this.support = support; }
+
+    @PostMapping(BUYER + "/conversations")
+    ApiResponse<Conversation> open(@AuthenticationPrincipal String user) { return ok(support.open(user)); }
+
+    @GetMapping({BUYER + CONV, ADMIN + CONV})
+    ApiResponse<Conversation> detail(Authentication user, @PathVariable long id) {
+        return ok(support.detail(user.getName(), admin(user), id));
+    }
+
+    @GetMapping({BUYER + CONV + "/messages", ADMIN + CONV + "/messages"})
+    ApiResponse<Messages> messages(Authentication user, @PathVariable long id,
+                                   @RequestParam(required = false) Long afterSeq,
+                                   @RequestParam(required = false) Long beforeSeq, @RequestParam(defaultValue = "30") int size) {
+        return ok(support.messages(user.getName(), admin(user), id, afterSeq, beforeSeq, size));
+    }
+
+    @PostMapping({BUYER + CONV + "/messages", ADMIN + CONV + "/messages"})
+    ApiResponse<Message> send(Authentication user, @PathVariable long id, @RequestBody Send input) {
+        return ok(support.send(user.getName(), admin(user), id, input));
+    }
+
+    @PutMapping({BUYER + CONV + "/read", ADMIN + CONV + "/read"})
+    ApiResponse<Conversation> read(Authentication user, @PathVariable long id, @RequestBody Read input) {
+        return ok(support.read(user.getName(), admin(user), id, input.lastReadSeq()));
+    }
+
+    @GetMapping(BUYER + CONV + "/queue-status")
+    ApiResponse<QueueStatus> status(@AuthenticationPrincipal String user, @PathVariable long id) {
+        return ok(support.queueStatus(user, id));
+    }
+
+    @PostMapping(BUYER + CONV + "/cancel")
+    ApiResponse<Conversation> cancel(@AuthenticationPrincipal String user, @PathVariable long id) {
+        return ok(support.end(user, false, id));
+    }
+
+    @GetMapping(ADMIN + "/queue")
+    ApiResponse<Queue> queue() { return ok(support.queue()); }
+
+    @GetMapping(ADMIN + "/seats")
+    ApiResponse<List<Seat>> seats() { return ok(support.seats()); }
+
+    @PutMapping(ADMIN + "/seats/me/availability")
+    ApiResponse<Seat> availability(@AuthenticationPrincipal String user, @RequestBody Availability input) {
+        return ok(support.availability(user, input));
+    }
+
+    @GetMapping(ADMIN + "/conversations")
+    ApiResponse<Page> mine(@AuthenticationPrincipal String user, @RequestParam(defaultValue = "mine") String scope,
+                           @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "10") int size) {
+        if (!"mine".equals(scope)) throw TradeException.invalid("客服会话查询范围无效");
+        return ok(support.mine(user, page, size));
+    }
+
+    @PostMapping(ADMIN + CONV + "/end")
+    ApiResponse<Conversation> end(@AuthenticationPrincipal String user, @PathVariable long id) {
+        return ok(support.end(user, true, id));
+    }
+
+    @PostMapping(ADMIN + CONV + "/transfers")
+    ApiResponse<Invitation> invite(@AuthenticationPrincipal String user, @PathVariable long id, @RequestBody Transfer input) {
+        return ok(support.invite(user, id, input));
+    }
+
+    @GetMapping(ADMIN + "/transfers")
+    ApiResponse<List<Invitation>> invitations(@AuthenticationPrincipal String user) { return ok(support.invitations(user)); }
+
+    @PostMapping(ADMIN + "/transfers/{id}/{action:accept|reject|withdraw}")
+    ApiResponse<Invitation> decide(@AuthenticationPrincipal String user, @PathVariable long id, @PathVariable String action) {
+        String outcome = switch (action) {
+            case "accept" -> "ACCEPTED";
+            case "reject" -> "REJECTED";
+            default -> "WITHDRAWN";
+        };
+        return ok(support.respond(user, id, outcome));
+    }
+
+    private static boolean admin(Authentication user) {
+        return user.getAuthorities().stream().anyMatch(role -> "ROLE_ADMIN".equals(role.getAuthority()));
+    }
+}

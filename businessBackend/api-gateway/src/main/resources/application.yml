@@ -17,11 +17,16 @@ spring:
           httpclient:
             response-timeout: 55s
           routes:
+            - id: trade-support-websocket
+              order: -4
+              uri: ${TRADE_SUPPORT_WS_URI:lb:ws://trade-service}
+              predicates:
+                - Path=/api/mall/support/ws,/api/admin/support/ws
             - id: trade
               order: -3
               uri: ${TRADE_ROUTE_URI:lb://trade-service}
               predicates:
-                - Path=/api/mall/cart/**,/api/mall/checkout/preview,/api/mall/orders,/api/mall/orders/**,/api/admin/orders,/api/admin/orders/**
+                - Path=/api/mall/cart/**,/api/mall/checkout/preview,/api/mall/orders,/api/mall/orders/**,/api/admin/orders,/api/admin/orders/**,/api/mall/support/**,/api/admin/support/**,/api/mall/after-sales/**,/api/admin/after-sales/**
             - id: product
               order: -2
               uri: ${PRODUCT_ROUTE_URI:lb://product-service}
