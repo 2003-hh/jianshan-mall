@@ -160,3 +160,62 @@ JSON 成功响应采用 `{success:true,code:"OK",message:"success",data:…}`。
 401 表示无会话，403 表示权限、CSRF 或模拟开关限制，404 表示订单不存在或不属于当前买家。无效输入为 400 `INVALID_INPUT`。409 `SHIPMENT_VERSION_CONFLICT` 后重读运单，`ORDER_STATE_CONFLICT` 表示当前订单或运单状态不支持此操作，`SHIPMENT_CARRIER_CONFLICT` 表示已有其他承运商运单，`FULFILLMENT_BLOCKED` 表示有退款或支付异常待处理。
 
 已有库执行 [add-order-fulfillment.sql](../database/add-order-fulfillment.sql)，重启 `trade-service`。默认每站 60 秒，签收到自动确认 864000 秒，可通过 `TRADE_SHIPMENT_STEP_SECONDS`、`TRADE_RECEIPT_CONFIRM_SECONDS` 配置。演示可把后者设为 120。模拟手动控制通过 `TRADE_SHIPMENT_CONTROLS_ENABLED=true` 显式开启。
+
+## 人工客服和售后退款
+
+所有写操作带登录后的 CSRF 请求头。返回统一使用 `data`，未知的可选字段省略，集合为空时返回 `[]`。前端使用服务端编号、消息序号和版本。后台操作需要现有管理员会话。
+
+### 客服 HTTP
+
+买家前缀 `/api/mall/support`，后台前缀 `/api/admin/support`。下表的相对路径从这些前缀开始。
+
+| 请求 | 谁可以调用 | 主要数据 |
+| --- | --- | --- |
+| `POST /conversations` | 买家 | 无请求体，打开或复用自己的会话。第一次打开是 `ENDED`，第一条消息才排队。 |
+| `GET /conversations/{id}` | 买家或当前坐席 | 会话摘要 `id,status,ownerId,ownerName,roundNo,queuedAt,lastSeq,lastReadSeq,unreadCount,needsReply,version,updatedAt`。后台另有 `buyerName`。 |
+| `GET /conversations/{id}/messages?afterSeq=0&size=30` | 买家或当前坐席 | 返回 `items,hasMore`，消息按 `seq` 升序。向前翻页用 `beforeSeq`，首次不传游标读取最近一页。 |
+| `POST /conversations/{id}/messages` | 买家或当前坐席 | `{clientMessageId,body,orderNo?,afterSaleRequestId?}`。返回 `seq,senderRole,clientMessageId,body,createdAt`，有授权时附带 `orderCard` 和/或 `afterSaleCard`。重复消息号和内容返回原消息。 |
+| `PUT /conversations/{id}/read` | 买家或当前坐席 | `{lastReadSeq}`，返回会话摘要，已读只影响本人。 |
+| `GET /conversations/{id}/queue-status` | 买家 | 仅本人 `status,position,peopleAhead,ownerName`，全店汇总 `waitingCount,onlineSeatCount,servingSeatCount,occupiedSlots`。不在等待中时省略排位字段。 |
+| `POST /conversations/{id}/cancel` | 买家 | 取消等待，返回会话摘要。已分配时返回 409。 |
+| `GET /seats`、`PUT /seats/me/availability` | 后台 | 坐席视图 `adminUserId,displayName,availability,capacity,occupied,version`。更新传 `{availability,capacity?}`，`availability` 可提交 `ONLINE`、`AWAY`；断线显示 `OFFLINE`。 |
+| `GET /queue` | 后台 | `items,waitingCount,onlineSeatCount,servingSeatCount,occupiedSlots`；每项 `conversationId,buyerName,queuedAt,position`，按 FIFO。 |
+| `GET /conversations?scope=mine&page=1&size=10` | 后台 | `items,total,page,size`，待回复优先。 |
+| `POST /conversations/{id}/end` | 当前坐席 | 结束本轮并返回会话，释放席位。 |
+| `POST /conversations/{id}/transfers` | 当前坐席 | `{targetSeatId,note,version}`；返回邀请。 |
+| `GET /transfers`、`POST /transfers/{id}/{accept\|reject\|withdraw}` | 邀请相关坐席 | 列出当前收到或发出的待处理邀请。响应含 `id,conversationId,fromSeatId,targetSeatId,note,status,expiresAt`。仅目标接受或拒绝，仅发起方撤回。 |
+
+会话状态为 `WAITING,SERVING,ENDED`，消息角色为 `BUYER,SEAT,SYSTEM`，坐席消息附带 `senderName`。`orderCard` 返回订单号、订单状态和应付额，`afterSaleCard` 返回申请号、订单号和状态。待接受时原坐席继续回复，接受后原坐席的旧页面写消息返回 409。目标接收时满员或离线，系统结束邀请并通知相关工作台刷新，原坐席可另选。其他买家的会话或卡片返回 404，消息号内容不一致、会话版本或邀请状态冲突返回 409。买家取消后再次发消息会重新排在队尾。
+
+### 客服 WebSocket
+
+浏览器在同源网关使用 `/api/mall/support/ws`（买家）或 `/api/admin/support/ws`（坐席），自动携带 `MALL_SESSION`。需要允许的 Origin；服务端不接收订阅或消息写入。通知结构为 `{type,conversationId?,seq?,version?,transferId?}`，可能重复。事件包括 `MESSAGE_CREATED`、`CONVERSATION_CHANGED`、`QUEUE_CHANGED`、`TRANSFER_CHANGED`。消息按当前归属定向，队列事件仅提示重读本人快照。连接恢复后读取当前会话、未处理邀请、本人排位和 `afterSeq` 后的消息。坐席至少保留一个工作台连接才在线，短暂断线支持重连宽限。演示配置默认每人一席，邀请和断线宽限各 120 秒。
+
+### 退款 HTTP
+
+待发货整单仅退款 `REFUND_ONLY`；待收货未收到可选 `INTERCEPT_REFUND`（核实拦截或拒收退回），已经收到可选 `RETURN_REFUND`（买家寄回）；已完成可在售后期内选择退货退款。首次物流签收时固化原定自动确认时间和售后截止（原定自动确认时间 + 默认 7 天）。主动提前确认不影响截止日；物流还未签收时没有截止日。适用条件及截止时间以服务端为准。
+
+订单详情的 `afterSaleDeadlineAt` 是 ISO 8601 时间，未知时省略。待收货订单通过 `receiptAutoPaused` 表示是否因有效售后暂停自动确认。买家通过 `GET /api/mall/orders/{orderNo}/after-sales/options` 获取 `{deadlineAt?,options:[{type,reasons:[{code,label,requiresNote}]}]}`，无可申请类型则 `options:[]`。原因按类型和订单阶段给出。提交 `{type,reasonCode,note?}`；`OTHER` 须填说明。售后详情新增 `type,reasonCode,buyerNote,supplementNote,requestedDeadlineAt,returnAddress,returnCarrier,returnTrackingNo,restock,actions,reviewActions`。页面依据动作列表显示按钮。
+
+| 请求 | 请求体与结果 |
+| --- | --- |
+| `POST /api/admin/after-sales/{requestId}/review` | `{decision,note?,returnAddress?:{name,phone,address}}`。审核动作由 `reviewActions` 返回。退货同意时必须提交收件地址，快照仅该申请可见；等待退件或核实时审核同意不会发起付款渠道退款。驳回、请补充必须填说明。 |
+| `POST /api/mall/after-sales/{requestId}/supplement` | `{note}`，待补充转回待审核。 |
+| `POST /api/mall/after-sales/{requestId}/return-shipment` | `{carrier,trackingNo}`，买家寄回登记后进入待验收。 |
+| `POST /api/admin/after-sales/{requestId}/confirm-return` | `{restock,note?}`。商家核实退件已收或拦截/拒收已退回后调用。仅明确可售才加回库存，使用原订单号幂等处理；不可售记录 `SKIPPED`。 |
+
+扩展状态为 `NEEDS_INFO,WAITING_RETURN,RETURN_IN_TRANSIT,WAITING_INTERCEPT`。动作值 `SUPPLEMENT,SUBMIT_RETURN,CONFIRM_RETURN,RECHECK`。审核动作值 `APPROVE,REQUEST_INFO,REJECT`。按动作读取 `reviewReasonOptions`，可同时提交 `reasonCode` 和说明；驳回仍必须填写具体说明。等待拦截核实、等待退件和已寄回保留同一售后单；待核实或已寄回可驳回。期限只在首次申请时校验，已受理的申请过期后仍可继续。新申请超期返回 409 `AFTER_SALE_EXPIRED`，动作与阶段冲突返回 409 `REFUND_STATE_CONFLICT`。
+
+| 请求 | 主要数据 |
+| --- | --- |
+| `POST /api/mall/orders/{orderNo}/after-sales` | `{type,reasonCode,note?}`，请求头 `Idempotency-Key`。返回当前有效申请。 |
+| `GET /api/mall/after-sales`、`GET /api/mall/after-sales/{requestId}` | 本人分页或详情。 |
+| `GET /api/admin/after-sales`、`GET /api/admin/after-sales/{requestId}` | 后台分页或详情，可按 `status` 筛选。 |
+| `POST /api/admin/after-sales/{requestId}/review` | 同上，重复提交同一决定返回当前结果。 |
+| `POST /api/admin/after-sales/{requestId}/recheck` | 待核对时安排按原退款号查款。 |
+
+退款详情含 `requestId,orderNo,requestType,status,amount,reason,handlingNote,createdAt,reviewedAt,refundedAt,refundNo,stockReleaseStatus,canReview,canRecheck`。状态为 `PENDING_REVIEW,REJECTED,REFUNDING,REFUNDED,NEEDS_REVIEW`，历史演示记录保留既有状态并只读展示。金额为两位小数字符串。订单新增 `canRequestRefund`，退款完成使用订单状态 `REFUNDED`，沿用原付款记录。批准后异步处理，可轮询详情，库存释放单独显示 `PENDING` 或 `RELEASED`。申请、发货或审核状态发生变化时返回 409 `REFUND_STATE_CONFLICT`、`FULFILLMENT_BLOCKED` 或 `REFUND_ALREADY_REVIEWED`。
+
+本章在已有库执行 [add-support-and-refunds.sql](../database/add-support-and-refunds.sql)，然后重启单实例 `trade-service` 和 `api-gateway`。默认 Origin 允许本地商城 5174 和后台 5175，可用 `TRADE_SUPPORT_ALLOWED_ORIGINS` 配置实际前端来源。退款审核默认可入库，资金任务需要在现有支付宝沙箱配置上显式设置 `TRADE_REFUND_ENABLED=true`。退款处理按原支付宝交易和退款号主动查款，不依赖公网回调。
+
+已安装客服和退款模块的库还需执行 [add-expanded-after-sales.sql](../database/add-expanded-after-sales.sql)。每笔新订单保存 `TRADE_AFTER_SALE_WINDOW_SECONDS` 的值（默认 604800），修改配置只影响此后创建的订单。可确认原定收货期限的历史签收单会回填售后截止；已签收且缺原定期限的历史单保持人工核对。有效售后期间暂停系统自动确认收货，驳回后按原期限恢复。

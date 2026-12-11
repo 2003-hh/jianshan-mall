@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.trade.cart.CartRepository">
+  <sql id="columns">id, product_id, quantity, selected, version</sql>
+  <select id="list" resultType="com.teachdemo.trade.cart.CartItem">
+    SELECT <include refid="columns"/> FROM cart_item WHERE user_id = #{user} ORDER BY id DESC
+  </select>
+  <select id="selected" resultType="com.teachdemo.trade.cart.CartItem">
+    SELECT <include refid="columns"/> FROM cart_item WHERE user_id = #{user} AND selected = 1 ORDER BY id DESC
+  </select>
+  <select id="lockAll" resultType="com.teachdemo.trade.cart.CartItem">
+    SELECT <include refid="columns"/> FROM cart_item WHERE user_id = #{user} ORDER BY id FOR UPDATE
+  </select>
+  <select id="byProduct" resultType="com.teachdemo.trade.cart.CartItem">
+    SELECT <include refid="columns"/> FROM cart_item WHERE user_id = #{user} AND product_id = #{productId}
+  </select>
+  <select id="byId" resultType="com.teachdemo.trade.cart.CartItem">
+    SELECT <include refid="columns"/> FROM cart_item WHERE user_id = #{user} AND id = #{id}
+  </select>
+  <insert id="insert">
+    INSERT INTO cart_item (user_id, product_id, quantity) VALUES (#{user}, #{productId}, #{quantity})
+  </insert>
+  <update id="quantity">
+    UPDATE cart_item SET quantity = #{quantity}, version = version + 1
+    WHERE user_id = #{user} AND id = #{id} AND version = #{version}
+  </update>
+  <update id="selection">
+    UPDATE cart_item SET selected = #{selected}, version = version + 1
+    WHERE user_id = #{user} AND id = #{id} AND version = #{version}
+  </update>
+  <delete id="delete">
+    DELETE FROM cart_item WHERE user_id = #{user} AND id = #{id} AND version = #{version}
+  </delete>
+</mapper>

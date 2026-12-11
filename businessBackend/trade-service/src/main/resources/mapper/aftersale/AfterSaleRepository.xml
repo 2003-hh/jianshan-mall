@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.trade.aftersale.AfterSaleRepository">
+  <sql id="requestColumns">
+    a.id,a.request_id,a.order_no,a.user_id,a.request_type,a.status,a.amount,a.reason,a.handling_note,
+    a.created_at,a.reviewed_at,r.refunded_at,r.refund_no,r.stock_release_status,a.submit_key,
+    a.sale_type,a.reason_code,a.buyer_note,a.supplement_note,a.requested_deadline_at,a.review_action,
+    a.return_name,a.return_phone,a.return_address,a.return_carrier,a.return_tracking_no,a.return_received_at,
+    a.return_note,a.restock
+  </sql>
+  <sql id="fromRequest">
+    FROM after_sale_request a LEFT JOIN refund_transaction r ON r.after_sale_request_id=a.id
+  </sql>
+  <sql id="filters">
+    <where>
+      <if test="user != null">a.user_id=#{user}</if>
+      <if test="status != null">AND a.status=#{status}</if>
+    </where>
+  </sql>
+  <select id="request" resultType="com.teachdemo.trade.aftersale.AfterSaleRows$Request">
+    SELECT <include refid="requestColumns"/> <include refid="fromRequest"/> WHERE a.request_id=#{requestId}
+  </select>
+  <select id="now" resultType="java.time.LocalDateTime">SELECT UTC_TIMESTAMP(6)</select>
+  <select id="requestByKey" resultType="com.teachdemo.trade.aftersale.AfterSaleRows$Request">
+    SELECT <include refid="requestColumns"/> <include refid="fromRequest"/> WHERE a.user_id=#{user} AND a.submit_key=#{key}
+  </select>
+  <select id="active" resultType="com.teachdemo.trade.aftersale.AfterSaleRows$Request">
+    SELECT <include refid="requestColumns"/> <include refid="fromRequest"/> WHERE a.order_no=#{orderNo}
+      AND a.request_type='REFUND' AND a.submit_key IS NOT NULL AND a.status&lt;&gt;'REJECTED' ORDER BY a.id DESC LIMIT 1
+  </select>
+  <select id="list" resultType="com.teachdemo.trade.aftersale.AfterSaleRows$Request">
+    SELECT <include refid="requestColumns"/> <include refid="fromRequest"/> <include refid="filters"/>
+    ORDER BY a.id DESC LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM after_sale_request a <include refid="filters"/>
+  </select>
+  <insert id="apply">
+    INSERT INTO after_sale_request(request_id,order_no,user_id,amount,reason,request_type,status,
+      submit_key,created_at,updated_at,user_confirmed,sale_type,reason_code,buyer_note,requested_deadline_at)
+    VALUES (#{requestId},#{orderNo},#{user},#{amount},#{reason},'REFUND','PENDING_REVIEW',
+      #{key},UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),b'1',#{type},#{reasonCode},#{note},#{deadline})
+  </insert>
+  <update id="review">
+    UPDATE after_sale_request SET reviewed_by=#{reviewer},status=#{status},handling_note=#{note},
+      review_action=#{decision},reviewed_at=UTC_TIMESTAMP(6),updated_at=UTC_TIMESTAMP(6)
+    <if test="address != null">
+      ,return_name=#{address.name},return_phone=#{address.phone},return_address=#{address.address}
+    </if>
+    WHERE id=#{id} AND status=#{old} AND submit_key IS NOT NULL
+  </update>
+  <update id="supplement">
+    UPDATE after_sale_request SET supplement_note=#{note},status='PENDING_REVIEW',updated_at=UTC_TIMESTAMP(6)
+    WHERE id=#{id} AND status='NEEDS_INFO'
+  </update>
+  <update id="returnShipment">
+    UPDATE after_sale_request SET return_carrier=#{carrier},return_tracking_no=#{trackingNo},
+      status='RETURN_IN_TRANSIT',updated_at=UTC_TIMESTAMP(6)
+    WHERE id=#{id} AND status='WAITING_RETURN'
+  </update>
+  <update id="confirmReturn">
+    UPDATE after_sale_request SET return_received_at=UTC_TIMESTAMP(6),return_received_by=#{reviewer},
+      restock=#{restock},return_note=#{note},status='REFUNDING',updated_at=UTC_TIMESTAMP(6)
+    WHERE id=#{id} AND status=#{old} AND return_received_at IS NULL
+  </update>
+</mapper>
