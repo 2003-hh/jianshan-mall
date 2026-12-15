@@ -42,16 +42,24 @@
     SELECT <include refid="columns"/> FROM order_header WHERE order_no = #{orderNo} FOR UPDATE
   </select>
   <update id="startPayment">
+    <!-- 写入首次发起时间。同一条 SET 还更新修改时间与版本。 -->
     UPDATE order_header SET payment_started_at=UTC_TIMESTAMP(6),updated_at=UTC_TIMESTAMP(6),
       cancel_allowed=b'0',version=version+1
+    <!-- 按主键定位，只允许待付款且未支付的订单变更。 -->
     WHERE id=#{id} AND status='PENDING_PAYMENT' AND payment_status='UNPAID'
+    <!-- 只有尚未发起过支付且还在付款期内才允许首次发起。 -->
       AND payment_started_at IS NULL AND expires_at &gt; UTC_TIMESTAMP(6)
   </update>
   <update id="confirmPayment">
-    UPDATE order_header SET status='PAID_PENDING_SHIPMENT',payment_status='PAID',paid_at=#{paidAt},
+    <!-- 订单变为待发货，支付变为已付，付款时间来自 Java 的 paidAt 参数。 -->
+    UPDATE order_header SET status='PAID_PENDING_SHIPMENT',payment_status='PAID',close_reason=NULL,paid_at=#{paidAt},
+    <!-- 用 UTC 记录修改时间，清空下一步处理时间，并关闭普通取消入口。 -->
       updated_at=UTC_TIMESTAMP(6),next_action_at=NULL,cancel_allowed=b'0',
+    <!-- 同步履约状态并增加版本。 -->
       fulfillment_status='PENDING_SHIPMENT',version=version+1
+    <!-- 按主键定位，只允许待付款且未支付的订单变更。 -->
     WHERE id=#{id} AND status='PENDING_PAYMENT' AND payment_status='UNPAID'
+    <!-- 只有已发起过支付的订单可以用这条 SQL 确认付款。 -->
       AND payment_started_at IS NOT NULL
   </update>
   <select id="byKey" resultType="com.teachdemo.trade.order.OrderRow">
@@ -104,10 +112,24 @@
       AND payment_started_at IS NULL
       <if test="expired">AND expires_at &lt;= UTC_TIMESTAMP(6)</if>
   </update>
+  <!-- 只有经安全关单事务写入的最新关闭流水才允许恢复释放。 -->
+  <sql id="releaseGuard">
+    (payment_started_at IS NULL OR (status='CLOSING' AND payment_status='UNPAID' AND paid_at IS NULL
+      AND EXISTS (SELECT 1 FROM payment_transaction p WHERE p.order_id=order_header.id
+        AND p.status='CLOSED' AND p.closed_at IS NOT NULL AND p.paid_at IS NULL
+        AND ((p.channel_trade_no IS NOT NULL AND p.last_error_code IS NULL)
+          OR (p.channel_trade_no IS NULL AND p.last_error_code='CHANNEL_TRADE_NOT_FOUND'
+            AND order_header.close_reason IN ('USER_CANCELLED','PAYMENT_EXPIRED')))
+        AND NOT EXISTS (SELECT 1 FROM payment_transaction other WHERE other.order_id=p.order_id AND other.id != p.id)
+        AND NOT EXISTS (SELECT 1 FROM refund_transaction r WHERE r.payment_id=p.id))))
+  </sql>
+  <select id="releaseAllowed" resultType="boolean">
+    SELECT COUNT(*) FROM order_header WHERE id=#{id} AND status='CLOSING' AND <include refid="releaseGuard"/>
+  </select>
   <update id="finishClose">
     UPDATE order_header SET status='CANCELLED', cancelled_at=UTC_TIMESTAMP(6), updated_at=UTC_TIMESTAMP(6),
       next_action_at=NULL, version=version+1
-    WHERE order_no=#{orderNo} AND status='CLOSING' AND payment_status='UNPAID' AND payment_started_at IS NULL
+    WHERE order_no=#{orderNo} AND status='CLOSING' AND payment_status='UNPAID' AND <include refid="releaseGuard"/>
   </update>
   <select id="expired" resultType="string">
     SELECT order_no FROM order_header WHERE status='PENDING_PAYMENT' AND source IS NOT NULL
@@ -116,12 +138,12 @@
   </select>
   <select id="recoverable" resultType="string">
     SELECT order_no FROM order_header WHERE status IN ('CREATING','CLOSING') AND source IS NOT NULL
-      AND payment_status='UNPAID' AND payment_started_at IS NULL AND next_action_at &lt;= UTC_TIMESTAMP(6)
+      AND payment_status='UNPAID' AND <include refid="releaseGuard"/> AND next_action_at &lt;= UTC_TIMESTAMP(6)
     ORDER BY next_action_at, id LIMIT 30
   </select>
   <update id="defer">
     UPDATE order_header SET next_action_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 30 SECOND)
-    WHERE order_no=#{orderNo} AND status=#{status} AND payment_started_at IS NULL
+    WHERE order_no=#{orderNo} AND status=#{status} AND <include refid="releaseGuard"/>
       AND next_action_at &lt;= UTC_TIMESTAMP(6)
   </update>
 </mapper>

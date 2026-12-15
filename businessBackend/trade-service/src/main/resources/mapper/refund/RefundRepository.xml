@@ -4,6 +4,7 @@
   <update id="saleStatus">
     UPDATE after_sale_request SET status=#{status},updated_at=UTC_TIMESTAMP(6) WHERE id=#{id} AND status=#{old}
   </update>
+  <!-- 资金流水同时保存后台任务，首次动作是提交退款。 -->
   <insert id="createTask">
     INSERT INTO refund_transaction(after_sale_request_id,payment_id,refund_no,amount,status,action,next_action_at,updated_at)
     VALUES (#{saleId},#{paymentId},#{refundNo},#{amount},'REFUNDING','SUBMIT',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
@@ -19,6 +20,7 @@
   <select id="task" resultType="com.teachdemo.trade.refund.RefundTask">
     SELECT <include refid="taskColumns"/> <include refid="fromTask"/> WHERE r.id=#{id}
   </select>
+  <!-- 按到期时间取一批任务。资金开关关闭时仍可处理库存释放。 -->
   <select id="due" resultType="com.teachdemo.trade.refund.RefundTask">
     SELECT <include refid="taskColumns"/> <include refid="fromTask"/>
     WHERE r.next_action_at&lt;=UTC_TIMESTAMP(6)
@@ -26,12 +28,14 @@
       <otherwise>AND r.action='RELEASE'</otherwise></choose>
     ORDER BY r.next_action_at,r.id LIMIT 10
   </select>
+  <!-- 比较旧动作和尝试次数。提交任务被领取后，先持久化下次动作为查款。 -->
   <update id="claim">
     UPDATE refund_transaction SET attempt_count=attempt_count+1,updated_at=UTC_TIMESTAMP(6),
       next_action_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 45 SECOND),
       action=IF(action='SUBMIT','QUERY',action)
     WHERE id=#{task.id} AND action=#{task.action} AND attempt_count=#{task.attempt} AND next_action_at&lt;=UTC_TIMESTAMP(6)
   </update>
+  <!-- 按售后类型复核订单，已发货订单必须已核实退件。 -->
   <update id="completeOrder">
     UPDATE order_header SET status='REFUNDED',cancel_allowed=b'0',updated_at=UTC_TIMESTAMP(6),version=version+1,
       has_after_sale_request=b'1'
@@ -43,12 +47,14 @@
       OR (a.sale_type IN ('INTERCEPT_REFUND','RETURN_REFUND') AND a.return_received_at IS NOT NULL
         AND order_header.status IN ('SHIPPED','COMPLETED'))))
   </update>
+  <!-- 资金成功后按库存处置安排释放，或直接结束任务。 -->
   <update id="success">
     UPDATE refund_transaction SET status='SUCCEEDED',action=IF(#{releaseStock},'RELEASE','NONE'),
       stock_release_status=IF(#{releaseStock},'PENDING','SKIPPED'),
       channel_ref=#{ref},refunded_at=COALESCE(#{time},UTC_TIMESTAMP(6)),last_error_code=NULL,attempt_count=0,
       next_action_at=IF(#{releaseStock},UTC_TIMESTAMP(6),NULL),updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
   </update>
+  <!-- 安排下次执行时间，进入人工核对后停止定时处理。 -->
   <update id="defer">
     UPDATE refund_transaction SET status=#{status},action=#{action},last_error_code=#{error},
       next_action_at=IF(#{action}='NONE',NULL,DATE_ADD(UTC_TIMESTAMP(6),INTERVAL #{delay} SECOND)),

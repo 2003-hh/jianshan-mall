@@ -32,6 +32,7 @@ class RefundRecovery {
     }
 
     @Scheduled(fixedDelayString = "${trade.refund.scan-delay-ms:5000}")
+    // 分批领取到期任务，外部调用在领取事务提交之后执行。
     public void run() {
         for (var task : repo.due(enabled && alipay.enabled())) {
             try {
@@ -44,6 +45,7 @@ class RefundRecovery {
         }
     }
 
+    // 按任务动作提交退款或查询渠道结果，两步使用同一退款号。
     private RefundResult funds(RefundTask task) {
         try {
             if ("SUBMIT".equals(task.action())) {
@@ -57,6 +59,7 @@ class RefundRecovery {
         }
     }
 
+    // 让商品服务按原订单号回补库存，重试沿用原订单号。
     private void release(RefundTask task) {
         var lines = store.stockLines(task.orderNo());
         boolean released = false;

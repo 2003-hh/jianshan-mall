@@ -1,6 +1,7 @@
 package com.teachdemo.trade.order;
 
 import com.teachdemo.trade.order.OrderData.*;
+import com.teachdemo.trade.payment.PaymentService;
 import com.teachdemo.trade.shared.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -15,7 +16,10 @@ class OrderController {
     private static final String ADMIN = "/api/admin/orders";
     private final OrderService orders;
 
-    OrderController(OrderService orders) {
+    private final PaymentService payments;
+
+    OrderController(OrderService orders, PaymentService payments) {
+        this.payments = payments;
         this.orders = orders;
     }
 
@@ -41,7 +45,18 @@ class OrderController {
 
     @PostMapping(MALL + "/{orderNo}/cancel")
     ResponseEntity<ApiResponse<View>> cancel(@AuthenticationPrincipal String user, @PathVariable String orderNo) {
-        return respond(orders.cancel(user, orderNo), HttpStatus.OK);
+        var row = payments.cancel(user, orderNo);
+        return respond(row, "PENDING_PAYMENT".equals(row.status()) ? HttpStatus.ACCEPTED : HttpStatus.OK);
+    }
+
+    @GetMapping(ADMIN + "/{orderNo}/payment-review")
+    ApiResponse<PaymentService.Review> review(@PathVariable String orderNo) {
+        return ok(payments.review(orderNo));
+    }
+
+    @PostMapping(ADMIN + "/{orderNo}/payment-review/recheck")
+    ApiResponse<PaymentService.Review> retry(@PathVariable String orderNo) {
+        return ok(payments.retry(orderNo));
     }
 
     @GetMapping(ADMIN)

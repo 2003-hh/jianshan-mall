@@ -48,7 +48,7 @@ class PaymentServiceTest {
     @Test
     void alreadyPaidDuringRepeatReturnsUpdatedStateWithoutCheckout() throws Exception {
         var result = new Result(State.PAID, "TRADE", LocalDateTime.now(ZoneOffset.UTC), null);
-        when(store.claim("buyer", "JM-TEST")).thenReturn(payment);
+        when(store.claim(eq("buyer"), eq("JM-TEST"), anyBoolean())).thenReturn(new PaymentStore.Claim(payment, false));
         when(channel.query(payment)).thenReturn(result);
         when(store.current("buyer", "JM-TEST")).thenReturn(new PaymentStore.Attempt(
             order("PAID_PENDING_SHIPMENT", "PAID", 60, true),
@@ -65,7 +65,7 @@ class PaymentServiceTest {
     @Test
     void explicitWaitingMakesStartSignTheSamePaymentButQueryNeverReturnsALink() throws Exception {
         var result = new Result(State.WAITING, "TRADE", null, null);
-        when(store.claim("buyer", "JM-TEST")).thenReturn(payment);
+        when(store.claim(eq("buyer"), eq("JM-TEST"), anyBoolean())).thenReturn(new PaymentStore.Claim(payment, false));
         when(channel.query(payment)).thenReturn(result);
         when(store.reconcile("JM-TEST", payment, result)).thenReturn(true);
         when(store.issue(eq("buyer"), eq("JM-TEST"), same(payment), anyLong(), same(channel)))
@@ -82,8 +82,8 @@ class PaymentServiceTest {
     }
 
     @Test
-    void missingUnknownAndTimeoutAllWithholdCheckout() throws Exception {
-        when(store.claim("buyer", "JM-TEST")).thenReturn(payment);
+    void unconfirmedMissingUnknownAndTimeoutAllWithholdCheckout() throws Exception {
+        when(store.claim(eq("buyer"), eq("JM-TEST"), anyBoolean())).thenReturn(new PaymentStore.Claim(payment, false));
         when(channel.query(payment)).thenReturn(new Result(State.MISSING, null, null, null),
             Result.defer("CHANNEL_SIGNATURE_UNVERIFIED")).thenThrow(new IOException());
 
@@ -94,6 +94,35 @@ class PaymentServiceTest {
         }
         verify(store).reconcile("JM-TEST", payment, Result.defer("CHANNEL_QUERY_UNAVAILABLE"));
         verify(store, never()).issue(any(), any(), any(), anyLong(), any());
+    }
+
+    @Test
+    void verifiedMissingAllowsImmediateRecheckAndReusesOriginalNumber() throws Exception {
+        var orders = mock(OrderRepository.class);
+        var repo = mock(PaymentRepository.class);
+        var real = new PaymentStore(orders, repo);
+        var api = new PaymentService(real, repo, mock(OrderService.class), channel);
+        when(orders.lockByNumber("JM-TEST")).thenReturn(order);
+        when(orders.byNumber("JM-TEST")).thenReturn(order);
+        when(repo.latest(1)).thenReturn(payment);
+        when(repo.clean(1)).thenReturn(true);
+        when(repo.claim(1, true, false)).thenReturn(1);
+        when(repo.claim(1, true, true)).thenReturn(1);
+        when(repo.defer(1, 15, "CHANNEL_TRADE_NOT_FOUND")).thenReturn(1);
+        when(channel.query(payment)).thenReturn(new Result(State.MISSING, null, null, null));
+        when(channel.checkout(order, payment)).thenReturn("https://example.test/checkout");
+        var query = api.query("buyer", "JM-TEST");
+        assertEquals(Action.CONTINUE, query.paymentAction());
+        assertNull(query.checkoutUrl());
+        var resumed = api.start("buyer", "JM-TEST");
+        assertEquals(query.paymentNo(), resumed.paymentNo());
+        assertEquals(Action.CONTINUE, resumed.paymentAction());
+        assertNotNull(resumed.checkoutUrl());
+        verify(channel, times(2)).query(payment);
+        verify(repo, never()).insert(anyLong(), anyString(), any());
+        when(repo.clean(1)).thenReturn(false);
+        assertNull(api.start("buyer", "JM-TEST").checkoutUrl());
+        verify(channel).checkout(order, payment);
     }
 
     @Test
@@ -152,10 +181,133 @@ class PaymentServiceTest {
         assertNull(view.checkoutUrl());
     }
 
+    @Test
+    void cancelledBeforeDeadlineBlocksIssuingAndPageClaim() {
+        var orders = mock(OrderRepository.class);
+        var repo = mock(PaymentRepository.class);
+        var real = new PaymentStore(orders, repo);
+        var cancelled = order("PENDING_PAYMENT", "UNPAID", 60, true, "USER_CANCELLED");
+        when(orders.lockByNumber("JM-TEST")).thenReturn(order, cancelled);
+        when(repo.latest(1)).thenReturn(payment);
+        when(repo.requestCancel(1)).thenReturn(1);
+        when(repo.wake(1, false)).thenReturn(1);
+        assertTrue(real.requestCancel("buyer", "JM-TEST"));
+        assertTrue(real.requestCancel("buyer", "JM-TEST"));
+        verify(repo).wake(1, false);
+        assertNull(real.claim("buyer", "JM-TEST", true));
+        assertFalse(OrderService.payable(cancelled));
+        when(repo.claim(1, false, false)).thenReturn(1);
+        assertTrue(real.claim(null, "JM-TEST", false).closing());
+    }
+
+    @Test
+    void recoveryClosesOnlyVerifiedWaitingAndWritesBothRows() throws Exception {
+        var orders = mock(OrderRepository.class);
+        var repo = mock(PaymentRepository.class);
+        var real = new PaymentStore(orders, repo);
+        when(orders.lockByNumber("JM-TEST")).thenReturn(order("PENDING_PAYMENT", "UNPAID", -1, true));
+        when(repo.dueOrders()).thenReturn(java.util.List.of("JM-TEST"));
+        when(repo.latest(1)).thenReturn(payment);
+        when(repo.claim(1, false, false)).thenReturn(1);
+        when(repo.clean(1)).thenReturn(true);
+        when(channel.query(payment)).thenReturn(new Result(State.WAITING, "TRADE", null, null));
+        when(channel.close(payment, "TRADE")).thenReturn(new Result(State.UNPAID_CLOSED, "TRADE", null, null));
+        when(repo.closed(1, 0, "TRADE")).thenReturn(1);
+        when(repo.closing(1)).thenReturn(1);
+        new PaymentService(real, repo, mock(OrderService.class), channel).recover();
+        verify(repo).closed(1, 0, "TRADE");
+        verify(repo).closing(1);
+    }
+
+    @Test
+    void unavailableBacksOffThenStopsAndAmbiguousClosedNeverReleases() {
+        var orders = mock(OrderRepository.class);
+        var repo = mock(PaymentRepository.class);
+        var real = new PaymentStore(orders, repo);
+        when(orders.lockByNumber("JM-TEST")).thenReturn(order("PENDING_PAYMENT", "UNPAID", -2, true),
+            order("PENDING_PAYMENT", "UNPAID", -1801, true));
+        when(repo.latest(1)).thenReturn(payment);
+        var unknown = Result.defer("CHANNEL_QUERY_UNAVAILABLE");
+        real.reconcile("JM-TEST", payment, unknown);
+        verify(repo).defer(1, 5, "CHANNEL_QUERY_UNAVAILABLE");
+        real.reconcile("JM-TEST", payment, unknown);
+        verify(repo).review(1, "CHANNEL_QUERY_UNAVAILABLE");
+        real.reconcile("JM-TEST", payment, new Result(State.CLOSED, "TRADE", null, null));
+        verify(repo).review(1, "CHANNEL_CLOSED_NEEDS_REVIEW");
+        verify(repo, never()).closing(anyLong());
+        assertThrows(com.teachdemo.trade.shared.TradeException.class, () -> real.retry("JM-TEST"));
+        when(repo.wake(1, true)).thenReturn(1);
+        real.retry("JM-TEST");
+    }
+
+    @Test
+    void missingTradeClosesOnlyOnCancellationOrExpiryWithoutConflictingEvidence() {
+        var orders = mock(OrderRepository.class);
+        var repo = mock(PaymentRepository.class);
+        var real = new PaymentStore(orders, repo);
+        var cancelled = order("PENDING_PAYMENT", "UNPAID", 60, true, "USER_CANCELLED");
+        var expired = order("PENDING_PAYMENT", "UNPAID", -1, true);
+        when(orders.lockByNumber("JM-TEST")).thenReturn(order, cancelled, expired, expired);
+        when(repo.latest(1)).thenReturn(payment);
+        when(repo.clean(1)).thenReturn(true, true, true, false);
+        when(repo.closed(1, 0, null)).thenReturn(1);
+        when(repo.closing(1)).thenReturn(1);
+        var missing = new Result(State.MISSING, null, null, null);
+        when(repo.defer(1, 15, "CHANNEL_TRADE_NOT_FOUND")).thenReturn(1);
+        assertTrue(real.reconcile("JM-TEST", payment, missing));
+        verify(repo).defer(1, 15, "CHANNEL_TRADE_NOT_FOUND");
+        verify(repo, never()).closing(1);
+        real.reconcile("JM-TEST", payment, missing);
+        verify(repo).closing(1);
+        real.reconcile("JM-TEST", payment, missing);
+        verify(repo, times(2)).closing(1);
+        real.reconcile("JM-TEST", payment, missing);
+        verify(repo).review(1, "CHANNEL_DATA_MISMATCH");
+        verify(repo, times(2)).closed(1, 0, null);
+    }
+
+    @Test
+    void backgroundPollingAndErrorBackoffNeverSkipExpiry() {
+        var orders = mock(OrderRepository.class);
+        var repo = mock(PaymentRepository.class);
+        var real = new PaymentStore(orders, repo);
+        when(orders.lockByNumber("JM-TEST")).thenReturn(order, order("PENDING_PAYMENT", "UNPAID", 4, true));
+        when(repo.latest(1)).thenReturn(payment);
+        when(repo.clean(1)).thenReturn(true);
+        var waiting = new Result(State.WAITING, "TRADE", null, null);
+        real.reconcile("JM-TEST", payment, waiting);
+        verify(repo).defer(1, 15, null);
+        real.reconcile("JM-TEST", payment, waiting);
+        verify(repo).defer(eq(1L), intThat(seconds -> seconds >= 0 && seconds <= 4), isNull());
+        real.reconcile("JM-TEST", payment, Result.defer("CHANNEL_QUERY_UNAVAILABLE"));
+        verify(repo).defer(eq(1L), intThat(seconds -> seconds >= 0 && seconds <= 4), eq("CHANNEL_QUERY_UNAVAILABLE"));
+    }
+
+    @Test
+    void paidWinsAndStaleClosureIsDiscarded() {
+        var orders = mock(OrderRepository.class);
+        var repo = mock(PaymentRepository.class);
+        var real = new PaymentStore(orders, repo);
+        var next = new PaymentRow(1, 1, "JMP-TEST", null, payment.amount(), "CNY", "PENDING", 1, null);
+        when(orders.lockByNumber("JM-TEST")).thenReturn(order("PENDING_PAYMENT", "UNPAID", 60, true, "USER_CANCELLED"));
+        when(repo.latest(1)).thenReturn(next);
+        var now = LocalDateTime.now(ZoneOffset.UTC);
+        when(orders.confirmPayment(1, now)).thenReturn(1);
+        when(repo.succeed(1, "TRADE", now)).thenReturn(1);
+        real.reconcile("JM-TEST", next, new Result(State.PAID, "TRADE", now, null));
+        real.reconcile("JM-TEST", payment, new Result(State.UNPAID_CLOSED, "TRADE", null, null));
+        verify(repo).succeed(1, "TRADE", now);
+        verify(repo, never()).closing(anyLong());
+    }
+
     private static OrderRow order(String status, String paymentStatus, int secondsLeft, boolean started) {
+        return order(status, paymentStatus, secondsLeft, started, null);
+    }
+
+    private static OrderRow order(String status, String paymentStatus, int secondsLeft, boolean started, String reason) {
         var now = LocalDateTime.now(ZoneOffset.UTC);
         return new OrderRow(1, "JM-TEST", "buyer", status, paymentStatus, "BUY_NOW", null, null, null,
             new BigDecimal("59.70"), null, null, null, null, null, now, now, null, now.plusSeconds(secondsLeft),
-            null, null, null, 0, started ? now : null, null, null, null, null, null, null, null, false, false, null, false);
+            null, reason, null, 0, started ? now : null, null, null, null, null, null, null, null, false, false, null, false);
     }
 }

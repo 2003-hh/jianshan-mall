@@ -94,7 +94,7 @@ JSON 成功响应采用 `{success:true,code:"OK",message:"success",data:…}`。
 | `POST /api/mall/orders` | CART 发送 `{"mode":"CART","addressId":7,"checkoutToken":"…"}`；立即购买发送 `{"mode":"BUY_NOW","productId":42,"quantity":3,"addressId":7,"checkoutToken":"…"}`。首次完成返回 201，重试已有结果返回 200，库存处理结果待确认时返回 202。均在 `data` 返回订单，包含 `orderNo,status,payable,expiresAt`。 |
 | `GET /api/mall/orders` | 本人订单，支持 `status,page,size`，默认每页 10 条。返回 `items,total,page,size`。 |
 | `GET /api/mall/orders/{orderNo}` | 本人订单详情，含商品、金额、地址快照、付款状态和取消能力。 |
-| `POST /api/mall/orders/{orderNo}/cancel` | 取消从未发起支付的本章新单。成功或已取消返回 200，释放仍待确认返回 202。 |
+| `POST /api/mall/orders/{orderNo}/cancel` | 取消本人未付订单。已取消返回 200，核款或释放中返回 202，已付款返回 409 ORDER_STATE_CONFLICT。 |
 | `GET /api/admin/orders` | 商家分页，支持 `orderNo,status,page,size`；订单号支持包含匹配，列表只提供脱敏收件信息。 |
 | `GET /api/admin/orders/{orderNo}` | 商家详情含完整成交与收件快照。 |
 
@@ -102,7 +102,7 @@ JSON 成功响应采用 `{success:true,code:"OK",message:"success",data:…}`。
 
 列表按 ID 降序，`status` 可选 `CREATING`、`CREATE_FAILED`、`PENDING_PAYMENT`、`CLOSING`、`CANCELLED`、`PAID_PENDING_SHIPMENT`、`SHIPPED`、`DELIVERED`。列表返回订单摘要，详情额外返回 `items` 和完整 `address`。仅管理列表提供脱敏 `address.name` 和 `address.phone`。详情的 `items[]` 包含 `productId,productCode,name,imageUrl,quantity,unitPrice,lineSubtotal`；地址用 `id,name,phone,region,street` 表示。金额为两位小数的字符串，时间为 ISO 8601，历史演示单可能缺部分地址、品项字段、到期时间或运费。
 
-409 `CHECKOUT_CHANGED` 表示报价、地址、勾选集合已变化或令牌失效，需重新预览。 `IDEMPOTENCY_CONFLICT` 表示旧幂等键对应不同的请求。`ORDER_STATE_CONFLICT` 表示当前状态不支持该操作。`PAYMENT_REQUIRES_RECONCILIATION` 表示已有支付发起标记，订单及库存等待渠道核对。非本人或不存在统一 404 `ORDER_NOT_FOUND`。登录会话与 CSRF 规则同购物车。
+409 `CHECKOUT_CHANGED` 表示报价、地址、勾选集合已变化或令牌失效，需重新预览。 `IDEMPOTENCY_CONFLICT` 表示旧幂等键对应不同的请求。`ORDER_STATE_CONFLICT` 表示当前状态不支持该操作。非本人或不存在统一 404 `ORDER_NOT_FOUND`。登录会话与 CSRF 规则同购物车。
 
 已有库启动新版服务前运行 [add-order-core.sql](../database/add-order-core.sql)。在交易服务的私有运行配置中设置独立的 `TRADE_CHECKOUT_SIGNING_KEY`，至少 32 字节，同一环境的交易实例使用同一密钥。下单库存内部接口沿用 `TRADE_INTERNAL_TOKEN` 与商品服务的直连地址。重启新版 `personal-service`、`product-service`、`trade-service` 和 `api-gateway` 后联调。付款期限由 `TRADE_ORDER_PAYMENT_MINUTES` 配置；恢复任务默认每 5 秒扫描，库存结果未知时使用原订单号重试。
 
@@ -114,7 +114,7 @@ JSON 成功响应采用 `{success:true,code:"OK",message:"success",data:…}`。
 
 | 方法和路径 | 请求与主要响应 |
 | --- | --- |
-| `POST /api/mall/orders/{orderNo}/payments` | 无请求体，沿用会话 Cookie 和登录后取得的 CSRF 请求头。首次创建流水的请求可返回收银台链接。已有流水时，当次验签查单明确返回 `WAIT_BUYER_PAY` 且订单仍可付款，才为原支付号签发链接。已付款返回最新订单。 |
+| `POST /api/mall/orders/{orderNo}/payments` | 无请求体，沿用会话 Cookie 和登录后取得的 CSRF 请求头。首次创建流水的请求可返回收银台链接。已有流水时，当次验签查单明确返回 `WAIT_BUYER_PAY` 或同号 `ACQ.TRADE_NOT_EXIST`，本地无收退款冲突且订单仍可付款，才为原支付号签发链接。已付款返回最新订单。 |
 | `POST /api/mall/orders/{orderNo}/payments/query` | 无请求体，沿用相同 Cookie 和 CSRF 请求头。按服务端限频主动查单，始终省略 `checkoutUrl`。 |
 
 两个接口的 `data` 包含 `status`、`paymentAction` 和 `order`，有值时附带 `paymentNo`、`checkoutUrl`、`expiresAt` 或 `confirmationCode`。`status` 保持 `NOT_STARTED`、`PENDING`、`SUCCEEDED`。
@@ -122,17 +122,28 @@ JSON 成功响应采用 `{success:true,code:"OK",message:"success",data:…}`。
 | `paymentAction` | Vue 3 订单详情操作 |
 | --- | --- |
 | `START` | 尚未发起且允许支付，显示「去付款」。 |
-| `CONTINUE` | 当次查单确认待买家付款且订单仍在付款期限内，显示「继续付款」。按钮调用发起接口，由后端重新核对。 |
+| `CONTINUE` | 当次验签确认待付款或原支付号尚无交易，订单未取消且仍在付款期限内，显示「继续付款」。按钮调用发起接口，由后端重新核对。 |
 | `CHECK` | 已发起且等待确认。显示「查询付款结果」；查单被限频、其他请求正在查单或渠道结果不确定时也使用此状态。 |
 | `NONE` | 已付款、支付停用或订单状态不可操作，隐藏付款按钮。 |
 
 进入订单详情后先调查单接口，按 `paymentAction` 显示操作。`order.canPay` 表示订单具备付款条件，页面的按钮以 `paymentAction` 为准。发起接口只要返回 `checkoutUrl`，就用 `window.location.assign(checkoutUrl)` 跳转，首次发起可能同时返回 `paymentAction: "CHECK"`。没有链接则用响应更新页面。付款完成后电脑回到 `/orders`，进入详情时按同一订单号重新查单。只有 `order.paymentStatus === 'PAID'` 才显示已付款。
 
-处于 `CHECK` 时可每 5 秒查一次，离开页面时停止。收到 `CHANNEL_TRADE_NOT_FOUND`，提示用户如果已有收银台页面，可回原页面；如果收银台从未打开或付款窗口已过，提示保留订单号并联系处理。收到 `PAYMENT_WINDOW_EXPIRED` 时说明已超过付款期限，渠道结果仍可查询。遇到超时或查单暂不可用，保留手动刷新入口。同一订单始终复用原支付号。
+返回商城、主动刷新时按需查单，不持续轮询支付宝。后台每 3 秒扫描本地待办，普通待付每 15 秒安排一次渠道查询，最迟安排在付款截止时间。主动取消立即触发核查。按 paymentAction 决定按钮，不用错误码推断可付款。查询后立即点击继续付款可重新查单，不能绕过其他正在执行的查单或异常退避。收到 `PAYMENT_WINDOW_EXPIRED` 时说明已超过付款期限，渠道结果仍可查询。遇到超时或查单暂不可用，保留手动刷新入口。同一订单始终复用原支付号。
 
 未登录返回 401，CSRF 校验失败返回 403，非本人或订单不存在返回 404 `ORDER_NOT_FOUND`。首次发起遇到过期或状态不可支付时返回 409 `ORDER_STATE_CONFLICT`。沙箱未配置或签发失败为 503 `PAYMENT_UNAVAILABLE`；签发失败后，页面可调用查单接口读取已保留的支付号和确认状态。
 
-当前本机沙箱没有可达的公网通知地址，服务通过主动查单验签，再在同一事务内登记支付单和待发货订单。已发起支付的订单继续受取消保护；渠道关单和确认关闭后释放库存仍待接入。
+当前本机沙箱没有可达的公网通知地址，服务通过主动查单验签，再在同一事务内登记支付单和待发货订单。已发起支付后，买家取消或付款到期均走原支付号查关单。
+
+### 安全关单和商家核查
+
+- 买家取消沿用上表 POST，无请求体。返回订单视图。待付且 closeReason=USER_CANCELLED 显示“取消处理中”，已到期待付显示“正在确认付款结果”。两者 canPay=false，不再签发链接。刷新订单详情，以实际状态为准。付款抢先则进入待发货，CLOSING 表示等待库存释放，CANCELLED 才是已取消。
+- 管理员 GET `/api/admin/orders/{orderNo}/payment-review` 查看本单核查信息。仅 needsReview=true 可 POST `/api/admin/orders/{orderNo}/payment-review/recheck`，空请求体，携带原会话与 CSRF。只按原支付号重新核验，不能指定结果。两者返回相同 data，示例如下。无流水时 paymentNo 为空，无异常时 lastErrorCode 为空。非待核查返回 409 NOT_IN_REVIEW，渠道未启用时重查返回 503 PAYMENT_UNAVAILABLE。
+
+```json
+{"orderNo":"JM-TEST","paymentNo":"JMP-TEST","status":"PENDING_PAYMENT","paymentStatus":"UNPAID","lastErrorCode":"CHANNEL_QUERY_UNAVAILABLE","needsReview":true}
+```
+
+- 复用现有表，无 DDL。待付时首次取消写 close_reason 和 updated_at，重复取消不延期。核查从取消时间与到期时间中较早者开始，按 5、15、120 秒退避，trade.alipay.close-review-minutes 默认 30 分钟，最小 1 分钟。待核查支付单保留 PENDING，next_query_at 置空。主动取消或到期后，验签查单明确返回 ACQ.TRADE_NOT_EXIST 且商户支付号一致，或待付交易按原号关单成功，经本地核对无冲突后进入 CLOSING，由订单任务幂等释放。查无交易时保留 CHANNEL_TRADE_NOT_FOUND，渠道交易号为空。未取消且未到期时查无交易继续查款。关单结果丢失不直接释放，单独 TRADE_CLOSED 无法区分全额退款，转核查。
 
 ## 发货、物流与收货
 

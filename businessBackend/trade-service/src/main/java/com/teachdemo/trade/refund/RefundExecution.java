@@ -32,14 +32,17 @@ public class RefundExecution {
         this.attempts = attempts;
     }
 
+    // 在审核或验收的事务内保存退款任务，后续统一使用生成的退款号。
     public void enqueue(long saleId, long paymentId, BigDecimal amount) {
         refunds.createTask(saleId, paymentId, "JMR-" + UUID.randomUUID().toString().replace("-", ""), amount);
     }
 
+    // 让原退款流水回到查款队列，同时恢复售后单的处理中状态。
     public void requestRecheck(long saleId) {
         if (refunds.recheck(saleId) != 1 || refunds.saleStatus(saleId, MANUAL, PROCESSING) != 1) throw stateConflict();
     }
 
+    // 条件更新抢占任务，更新成功的一方才执行后续操作。
     public boolean claim(RefundTask task) {
         return refunds.claim(task) == 1;
     }
@@ -65,6 +68,7 @@ public class RefundExecution {
     }
 
     @Transactional(readOnly = true)
+    // 读取已退款订单的原商品明细，供商品服务按单回补。
     public List<StockLine> stockLines(String orderNo) {
         var order = orders.byNumber(orderNo);
         if (order == null || !REFUNDED.equals(order.status())) return List.of();
@@ -72,6 +76,7 @@ public class RefundExecution {
             .toList();
     }
 
+    // 记录库存回补结果；失败时只重试库存。
     public void releaseResult(RefundTask task, boolean released) {
         lockOrder(task.orderNo());
         if (!ownsClaim(task, "RELEASE")) return;

@@ -1,34 +1,106 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 绑定 PaymentRepository 接口的全限定名。 -->
 <mapper namespace="com.teachdemo.trade.payment.PaymentRepository">
+  <!-- id 对应 Java 的 latest。resultType 指定用 PaymentRow 承接一行结果。 -->
   <select id="latest" resultType="com.teachdemo.trade.payment.PaymentRow">
+    <!-- 读支付单字段，包含查询版本和最近错误。 -->
     SELECT id,order_id,payment_no,channel_trade_no,amount,currency,status,query_count,last_error_code
+    <!-- 按订单 ID 过滤，ID 大的排前面，只取最新一条。 -->
     FROM payment_transaction WHERE order_id=#{orderId} ORDER BY id DESC LIMIT 1
   </select>
+  <!-- 与接口 insert 对应。 -->
   <insert id="insert">
+    <!-- 括号中依次是要写入的九个字段。 -->
     INSERT INTO payment_transaction(order_id,payment_no,channel,amount,currency,status,created_at,updated_at,next_query_at)
+    <!-- 占位符来自 Java 参数，固定值指定沙箱、人民币和待确认状态。 -->
     VALUES (#{orderId},#{paymentNo},'ALIPAY_SANDBOX',#{amount},'CNY','PENDING',
-            UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 3 SECOND))
+            UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),LEAST(DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 15 SECOND),
+              (SELECT expires_at FROM order_header WHERE id=#{orderId})))
   </insert>
+  <!-- 每轮最多挑 10 笔到期支付单，后续由 claim 决定能否领取。 -->
+  <!-- 每条结果是一个字符串订单号。 -->
   <select id="dueOrders" resultType="string">
+    <!-- p 和 o 是两张表的别名，用订单主键连接支付记录和订单。 -->
     SELECT o.order_no FROM payment_transaction p JOIN order_header o ON o.id=p.order_id
+    <!-- 只扫描待确认且到了查询时间的支付单。XML 的 &lt;= 对应 SQL 的小于等于。 -->
     WHERE p.status='PENDING' AND p.next_query_at &lt;= UTC_TIMESTAMP(6)
-      AND o.status IN ('PENDING_PAYMENT','CLOSING') AND o.payment_status='UNPAID'
+      <!-- 再按订单状态和付款状态过滤候选。最终能否查询还要经过 Java 的 claim。 -->
+      AND o.status='PENDING_PAYMENT' AND o.payment_status='UNPAID'
+    <!-- 最早该查的排前面，时间相同按主键排序，每批最多十条。 -->
     ORDER BY p.next_query_at,p.id LIMIT 10
   </select>
+  <!-- 领取后暂推迟 30 秒。进程中途退出时，到期单可再次领取。 -->
+  <!-- 尝试领取一次查单，接口返回影响行数。 -->
   <update id="claim">
     UPDATE payment_transaction
-    SET query_count=query_count+1,next_query_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 30 SECOND)
-    WHERE id=#{id} AND status='PENDING' AND next_query_at &lt;= UTC_TIMESTAMP(6)
+    <!-- 查询版本加一，并暂把下次可领取时间推后三十秒。 -->
+    SET query_count=query_count+1,updated_at=UTC_TIMESTAMP(6),next_query_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 30 SECOND)
+    <!-- 只有同一条待确认且已到时间的支付单能被领取。 -->
+    <!-- 只允许修改仍待确认的目标支付单。 -->
+    WHERE id=#{id} AND status='PENDING' AND (next_query_at &lt;= UTC_TIMESTAMP(6)
+      <!-- 页面可提前查普通待付记录，保留首签保护、在途租约、人工核查和异常退避。 -->
+      <if test="interactive">
+        OR (next_query_at &lt;= DATE_ADD(updated_at,INTERVAL 15 SECOND)
+          AND (last_error_code IS NULL OR last_error_code='CHANNEL_TRADE_NOT_FOUND')
+          AND (updated_at &lt;= DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND)
+            <if test="checkout">OR query_count > 0</if>))
+      </if>
+    )
   </update>
+  <!-- 没有确认付款时，用实际结果安排后续查询。 -->
   <update id="defer">
+    <!-- 用 Java 传入的 delay 秒计算下次到期时间。 -->
     UPDATE payment_transaction SET next_query_at=DATE_ADD(UTC_TIMESTAMP(6), INTERVAL #{delay} SECOND),
+      <!-- 记录这次的错误原因和更新时间，error 可以为空。 -->
       last_error_code=#{error},updated_at=UTC_TIMESTAMP(6)
+    <!-- 只允许修改仍待确认的目标支付单。 -->
     WHERE id=#{id} AND status='PENDING'
   </update>
+  <!-- 只在本地确认渠道付款成功时调用。 -->
   <update id="succeed">
+    <!-- 更新支付状态、支付宝交易号和付款时间。 -->
     UPDATE payment_transaction SET status='SUCCEEDED',channel_trade_no=#{tradeNo},paid_at=#{paidAt},
+      <!-- 清掉后续查询时间和错误原因，并记录更新时间。 -->
       next_query_at=NULL,last_error_code=NULL,updated_at=UTC_TIMESTAMP(6)
+    <!-- 只允许修改仍待确认的目标支付单。 -->
     WHERE id=#{id} AND status='PENDING'
+  </update>
+  <update id="requestCancel">
+    UPDATE order_header SET close_reason='USER_CANCELLED',updated_at=UTC_TIMESTAMP(6),
+      cancel_allowed=b'0',version=version+1
+    WHERE id=#{id} AND status='PENDING_PAYMENT' AND payment_status='UNPAID'
+      AND payment_started_at IS NOT NULL AND close_reason IS NULL AND source IS NOT NULL
+  </update>
+  <update id="wake">
+    UPDATE payment_transaction SET next_query_at=UTC_TIMESTAMP(6),query_count=query_count+1
+    WHERE id=#{id} AND status='PENDING'
+    <if test="review">AND next_query_at IS NULL</if>
+  </update>
+  <select id="inReview" resultType="boolean">
+    SELECT COUNT(*) FROM payment_transaction WHERE id=#{id} AND status='PENDING' AND next_query_at IS NULL
+  </select>
+  <update id="review">
+    UPDATE payment_transaction SET next_query_at=NULL,last_error_code=#{error},updated_at=UTC_TIMESTAMP(6)
+    WHERE id=#{id} AND status='PENDING'
+  </update>
+  <select id="clean" resultType="boolean">
+    SELECT COUNT(*) FROM payment_transaction p WHERE p.id=#{id} AND p.status='PENDING'
+      AND p.paid_at IS NULL AND p.channel_trade_no IS NULL AND p.channel='ALIPAY_SANDBOX' AND p.currency='CNY'
+      AND NOT EXISTS (SELECT 1 FROM refund_transaction r WHERE r.payment_id=p.id)
+      AND NOT EXISTS (SELECT 1 FROM payment_transaction x WHERE x.order_id=p.order_id AND x.id != p.id)
+  </select>
+  <update id="closed">
+    UPDATE payment_transaction SET status='CLOSED',closed_at=UTC_TIMESTAMP(6),channel_trade_no=#{tradeNo},
+      updated_at=UTC_TIMESTAMP(6),next_query_at=NULL,
+      last_error_code=<choose><when test="tradeNo == null">'CHANNEL_TRADE_NOT_FOUND'</when><otherwise>NULL</otherwise></choose>
+    WHERE id=#{id} AND query_count=#{version} AND status='PENDING' AND paid_at IS NULL
+  </update>
+  <update id="closing">
+    UPDATE order_header SET status='CLOSING',close_reason=COALESCE(close_reason,'PAYMENT_EXPIRED'),
+      cancel_allowed=b'0',next_action_at=UTC_TIMESTAMP(6),updated_at=UTC_TIMESTAMP(6),version=version+1
+    WHERE id=#{id} AND source IS NOT NULL AND status='PENDING_PAYMENT' AND payment_status='UNPAID'
+      AND paid_at IS NULL AND payment_started_at IS NOT NULL
+      AND (close_reason='USER_CANCELLED' OR expires_at &lt;= UTC_TIMESTAMP(6))
   </update>
 </mapper>

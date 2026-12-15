@@ -35,12 +35,14 @@
   <select id="count" resultType="long">
     SELECT COUNT(*) FROM after_sale_request a <include refid="filters"/>
   </select>
+  <!-- 买家提交只创建售后申请，保存提交键与申请时的期限。 -->
   <insert id="apply">
     INSERT INTO after_sale_request(request_id,order_no,user_id,amount,reason,request_type,status,
       submit_key,created_at,updated_at,user_confirmed,sale_type,reason_code,buyer_note,requested_deadline_at)
     VALUES (#{requestId},#{orderNo},#{user},#{amount},#{reason},'REFUND','PENDING_REVIEW',
       #{key},UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),b'1',#{type},#{reasonCode},#{note},#{deadline})
   </insert>
+  <!-- 按预期旧状态写入审核决定，防止旧请求覆盖新结果。 -->
   <update id="review">
     UPDATE after_sale_request SET reviewed_by=#{reviewer},status=#{status},handling_note=#{note},
       review_action=#{decision},reviewed_at=UTC_TIMESTAMP(6),updated_at=UTC_TIMESTAMP(6)
@@ -49,15 +51,18 @@
     </if>
     WHERE id=#{id} AND status=#{old} AND submit_key IS NOT NULL
   </update>
+  <!-- 仅待补充的申请可以重新进入待审核。 -->
   <update id="supplement">
     UPDATE after_sale_request SET supplement_note=#{note},status='PENDING_REVIEW',updated_at=UTC_TIMESTAMP(6)
     WHERE id=#{id} AND status='NEEDS_INFO'
   </update>
+  <!-- 仅等待寄回时可以登记寄回单号。 -->
   <update id="returnShipment">
     UPDATE after_sale_request SET return_carrier=#{carrier},return_tracking_no=#{trackingNo},
       status='RETURN_IN_TRANSIT',updated_at=UTC_TIMESTAMP(6)
     WHERE id=#{id} AND status='WAITING_RETURN'
   </update>
+  <!-- 旧状态与首次验收条件同时成立，才记录收件。 -->
   <update id="confirmReturn">
     UPDATE after_sale_request SET return_received_at=UTC_TIMESTAMP(6),return_received_by=#{reviewer},
       restock=#{restock},return_note=#{note},status='REFUNDING',updated_at=UTC_TIMESTAMP(6)

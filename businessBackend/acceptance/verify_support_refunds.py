@@ -176,3 +176,4 @@ def verify(base):
 
 if __name__ == "__main__":
     verify(os.environ.get("FULFILLMENT_QA_URL", "http://127.0.0.1:18181"))
+

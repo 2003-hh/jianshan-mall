@@ -169,7 +169,7 @@ public class OrderService {
     private OrderRow advance(OrderRow row) {
         boolean creating = "CREATING".equals(row.status());
         boolean closing = "CLOSING".equals(row.status()) && "UNPAID".equals(row.paymentStatus())
-            && row.paymentStartedAt() == null;
+            && (row.paymentStartedAt() == null || orders.releaseAllowed(row.id()));
         if (row.source() == null || (!creating && !closing)) return row;
 
         List<OrderItem> items = orders.items(row.id());
@@ -203,12 +203,12 @@ public class OrderService {
 
     private static boolean canCancel(OrderRow row) {
         return row.source() != null && "PENDING_PAYMENT".equals(row.status()) && "UNPAID".equals(row.paymentStatus())
-            && row.paymentStartedAt() == null;
+            && row.closeReason() == null && (row.paymentStartedAt() == null || payable(row));
     }
 
     public static boolean payable(OrderRow row) {
         return row.source() != null && "PENDING_PAYMENT".equals(row.status()) && "UNPAID".equals(row.paymentStatus())
-            && row.expiresAt() != null && row.expiresAt().isAfter(LocalDateTime.now(ZoneOffset.UTC));
+            && row.closeReason() == null && row.expiresAt() != null && row.expiresAt().isAfter(LocalDateTime.now(ZoneOffset.UTC));
     }
 
     private static void requireNoPayment(OrderRow row) {

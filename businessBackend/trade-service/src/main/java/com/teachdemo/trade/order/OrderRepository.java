@@ -23,6 +23,7 @@ public interface OrderRepository {
     int reserved(@Param("orderNo") String orderNo, @Param("minutes") int minutes);
     int creationFailed(@Param("orderNo") String orderNo, @Param("failure") String failure);
     int beginClose(@Param("orderNo") String orderNo, @Param("reason") String reason, @Param("expired") boolean expired);
+    boolean releaseAllowed(@Param("id") long id);
     int finishClose(@Param("orderNo") String orderNo);
     List<String> expired();
     List<String> recoverable();

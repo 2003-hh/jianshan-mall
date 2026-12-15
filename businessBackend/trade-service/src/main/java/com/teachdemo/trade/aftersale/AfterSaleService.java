@@ -52,6 +52,7 @@ public class AfterSaleService {
         this.cases = cases;
     }
 
+    // 锁订单并校验归属、期限与实付金额，再创建待审核售后单。重复提交先找原申请。
     public AfterSaleData.View apply(String user, String orderNo, String key, AfterSaleData.Apply input) {
         if (key == null || !key.matches("[A-Za-z0-9._:-]{1,64}")) throw TradeException.invalid("Idempotency-Key 格式无效");
         var order = lockOrder(orderNo);
@@ -87,6 +88,7 @@ public class AfterSaleService {
     }
 
     @Transactional(readOnly = true)
+    // 给申请页返回当前可选类型、原因和截止时间；提交时会重新校验。
     public AfterSaleData.Options options(String user, String orderNo) {
         var order = orders.byNumber(orderNo);
         if (order == null || !user.equals(order.userId())) throw orderMissing();
@@ -106,6 +108,7 @@ public class AfterSaleService {
     @Transactional(readOnly = true)
     public AfterSaleData.View detail(String user, String id) { return view(request(user, id), user == null); }
 
+    // 按审核结果推进申请。仅退款可直接排入资金任务，退货或拦截先等待退件。
     public AfterSaleData.View review(String reviewer, String id, AfterSaleData.Review input) {
         String decision = clean(input.decision());
         boolean approval = "APPROVE".equals(decision);
@@ -149,6 +152,7 @@ public class AfterSaleService {
         return view(request(null, id), true);
     }
 
+    // 买家补充说明后，原申请回到待审核。
     public AfterSaleData.View supplement(String user, String id, AfterSaleData.Supplement input) {
         String note = required(input.note(), 1000, "请输入补充说明");
         lockOrder(request(user, id).orderNo());
@@ -158,6 +162,7 @@ public class AfterSaleService {
         return view(request(user, id), false);
     }
 
+    // 登记买家寄回的承运商与运单号，将申请推进到退件在途。
     public AfterSaleData.View returnShipment(String user, String id, AfterSaleData.ReturnShipment input) {
         String carrier = required(input.carrier(), 64, "请输入有效承运商");
         String tracking = required(input.trackingNo(), 64, "请输入有效退货运单号");
@@ -169,6 +174,7 @@ public class AfterSaleService {
         return view(request(user, id), false);
     }
 
+    // 确认已收到退件，记录是否恢复可售库存，并在同一事务中创建退款任务。
     public AfterSaleData.View confirmReturn(String reviewer, String id, AfterSaleData.ConfirmReturn input) {
         String note = clean(input.note());
         if (input.restock() == null || note.length() > 255) throw TradeException.invalid("请选择退件是否可售");
@@ -184,6 +190,7 @@ public class AfterSaleService {
         return view(request(null, id), true);
     }
 
+    // 恢复待核对任务，后台沿用原退款号查款。
     public AfterSaleData.View recheck(String id) {
         lockOrder(request(null, id).orderNo());
         var sale = request(null, id);
@@ -193,6 +200,7 @@ public class AfterSaleService {
         return view(request(null, id), true);
     }
 
+    // 从订单对应的成功支付流水核对可退金额。
     private PaymentRow payment(OrderRow order, String type) {
         boolean matchingPhase = AfterSalePolicy.REFUND_ONLY.equals(type) ? ShipmentService.shippable(order)
             : order.source() != null && order.shipmentStage() != null && Set.of("SHIPPED", "COMPLETED").contains(order.status())
