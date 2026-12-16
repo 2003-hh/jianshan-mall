@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import SeckillManager from './SeckillManager.vue'
 import SupportDesk from './SupportDesk.vue'
 import RefundManager from './RefundManager.vue'
 import OrderManager from './OrderManager.vue'
@@ -27,6 +28,7 @@ const categoryError = ref('')
 const categoryLoading = ref(false)
 let categoryRequest = 0
 function currentView() {
+  if (location.hash === '#seckill') return 'seckill'
   if (location.hash === '#support') return 'support'
   if (location.hash === '#refunds' || location.hash.startsWith('#refunds/')) return 'refunds'
   if (location.hash === '#categories') return 'categories'
@@ -34,7 +36,7 @@ function currentView() {
   return 'products'
 }
 const currentPage = ref(currentView())
-const sectionNames = { products: '商品管理', categories: '商品分类', orders: '订单管理', support: '客服消息', refunds: '退款审核' }
+const sectionNames = { seckill: '秒杀管理', products: '商品管理', categories: '商品分类', orders: '订单管理', support: '客服消息', refunds: '退款审核' }
 
 function navigate() {
   currentPage.value = currentView()
@@ -231,6 +233,10 @@ async function save() {
     await refresh()
   } catch (failure) {
     if (accessFailure(failure)) return
+    if (failure.code === 'PRODUCT_IN_SECKILL') {
+      formError.value = '商品正在参与秒杀，请先取消或结束相关活动。'
+      return
+    }
     if (mode === 'remove' && [404, 409].includes(failure.status)) {
       dialog.value.close()
       await refresh()
@@ -287,6 +293,8 @@ function money(price) {
         <a href="#orders" :aria-current="currentPage === 'orders' ? 'page' : undefined">订单管理</a>
         <a href="#refunds" :aria-current="currentPage === 'refunds' ? 'page' : undefined">退款审核</a>
         <a href="#support" :aria-current="currentPage === 'support' ? 'page' : undefined">客服消息</a>
+        <span class="nav-label marketing-label">营销管理</span>
+        <a href="#seckill" :aria-current="currentPage === 'seckill' ? 'page' : undefined">秒杀管理</a>
       </nav>
       
     </aside>
@@ -295,6 +303,7 @@ function money(price) {
       <SupportDesk v-if="currentPage === 'support'" :user-id="user.userId" @access-error="onCategoryError" />
       <RefundManager v-else-if="currentPage === 'refunds'" @access-error="onCategoryError" />
       <OrderManager v-else-if="currentPage === 'orders'" @access-error="onCategoryError" />
+      <SeckillManager v-else-if="currentPage === 'seckill'" @access-error="onCategoryError" />
       <CategoryManager v-else-if="currentPage === 'categories'" @access-error="onCategoryError" />
       <div v-else class="workspace">
         <div class="page-head">

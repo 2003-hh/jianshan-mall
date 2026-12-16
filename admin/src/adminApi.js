@@ -51,3 +51,6 @@ export const adminOrderRequest = (suffix = '', method, body) => request('/api/ad
 
 export const adminSupport = (path, method, body) => request('/api/admin/support' + path, method, body)
 export const adminRefund = (path = '', method, body) => request('/api/admin/after-sales' + path, method, body)
+
+export const activityRequest = (suffix = '', method, body) =>
+  request('/api/admin/seckill/activities' + suffix, method, body)
