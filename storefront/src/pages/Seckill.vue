@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Breadcrumbs from '../Breadcrumbs.vue'
+import { useStore } from '../store.js'
+import { requestLogin } from '../loginPrompt.js'
 import { mall } from '../mallApi.js'
 
 const route = useRoute()
@@ -25,6 +27,50 @@ const format = new Intl.DateTimeFormat('zh-CN',{year:'numeric', month:'2-digit',
 const time = value => format.format(new Date(value))
 const money = value => value == null ? '—' : '¥' + Number(value).toFixed(2)
 const known = item => Number.isInteger(item.progressPercent) && item.progressPercent >= 0 && item.progressPercent <= 100
+const store = useStore()
+const pending = ref('')
+const feedback = ref(null)
+const keyOf = (row, item) => row.id + '/' + item.productId
+function available(row, item, time = now.value) {
+  return row.status === 'ONGOING' && time >= Date.parse(row.startTime) && time < Date.parse(row.endTime)
+    && known(item) && item.soldOut === false
+}
+
+watch([id, page, () => store.user?.userId], () => { feedback.value = null })
+
+async function purchase(row, item) {
+  if (pending.value || loading.value || !available(row, item, performance.now() + offset)) return
+  const source = route.fullPath
+  const prompt = () => requestLogin({
+    source, next: source, title: '登录后参与秒杀', detail: item.productName + ' · 登录后请再次点击立即抢购',
+  })
+  if (!store.user) return prompt()
+  const userId = store.user.userId
+  const key = keyOf(row, item)
+  pending.value = key
+  feedback.value = null
+  const current = () => !controller.signal.aborted && route.fullPath === source
+  try {
+    const data = await store.privateRequest('/seckill/activities/' + row.id + '/products/' + item.productId + '/purchase', { method: 'POST' })
+    if (!current() || store.user?.userId !== userId) return
+    feedback.value = { key, message: data?.status === 'ELIGIBLE'
+      ? '资格校验通过，尚未扣库存或生成订单' : '暂时无法确认抢购资格，请稍后重试。' }
+  } catch (e) {
+    if (!current() || e.name === 'AbortError') return
+    if (e.status === 401 || !store.user) return prompt()
+    if (store.user.userId !== userId) return
+    const reasons = {
+      403: '安全验证失败，请刷新页面后重试。',
+      409: e.message || '当前不满足抢购条件，请刷新场次。',
+      429: '操作过于频繁，请稍后重试。',
+      503: '库存或资格暂时无法确认，请稍后重试。',
+    }
+    feedback.value = { key, message: reasons[e.status] || '暂时无法校验资格，请稍后重试。' }
+  } finally {
+    pending.value = ''
+  }
+}
+
 function boundary(row) {
   if (row.status === 'SCHEDULED') return Date.parse(row.startTime)
   if (row.status === 'ONGOING') return Date.parse(row.endTime)
@@ -107,7 +153,7 @@ onUnmounted(() => {
   <p v-if="error" class="panel" role="alert">{{ error }}</p>
   <p v-else-if="!sessions.length" class="panel" role="status">{{ loading ? '正在读取活动…' : '暂无秒杀活动，稍后再来看看。' }}</p>
   <template v-else>
-    <p class="intro">目前仅展示活动商品与价格，暂未开放抢购。</p>
+    <p class="intro">当前仅校验抢购资格，不扣库存，不生成订单。</p>
     <section v-for="row in sessions" :key="row.id" class="session">
       <header>
         <div>
@@ -132,6 +178,11 @@ onUnmounted(() => {
             </div>
             <progress v-if="known(item)" max="100" :value="item.progressPercent" aria-label="已抢比例"></progress>
             <small v-if="countdown(row)">{{ countdown(row) }}</small>
+            <button v-if="available(row,item)" class="btn enter-sale"
+              :disabled="!!pending || loading || store.sessionState === 'unknown'" @click="purchase(row,item)">
+              {{ pending === keyOf(row,item) ? '正在校验…' : '立即抢购' }}
+            </button>
+            <p v-if="feedback?.key === keyOf(row,item)" role="status" class="result">{{ feedback.message }}</p>
           </article>
         </div>
       </template>
@@ -145,6 +196,8 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.enter-sale { width:100%; margin-top:14px }
+.result { margin-top:10px; font-size:14px; color:var(--ink) }
 .intro,.description { color:var(--sub); margin:0 0 18px }
 .session { margin-bottom:40px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
 .session header { padding:24px 28px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; background:var(--ink); color:var(--paper) }
