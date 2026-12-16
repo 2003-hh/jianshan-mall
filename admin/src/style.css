@@ -102,3 +102,4 @@ nav a:not([aria-current]):hover{background:#2c4b3e}
 nav a+a{margin-top:6px}
 .category-search{margin-top:15px;max-width:28rem}
 @media(max-width:900px){nav{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}nav a+a{margin-top:0}}
+.marketing-label{margin-top:28px}

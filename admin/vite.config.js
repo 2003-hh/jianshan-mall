@@ -13,6 +13,7 @@ export default defineConfig({
 
       '^/api/mall/products(?:[/?]|$)': products,
       '^/api/mall/product-categories(?:[?]|$)': products,
+      '/api/admin/seckill': gateway,
       '/api/admin/orders': gateway,
       '/api/admin': products,
       '/api/mall': gateway,
