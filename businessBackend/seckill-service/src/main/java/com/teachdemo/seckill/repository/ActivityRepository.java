@@ -9,6 +9,10 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface ActivityRepository {
+    record Eligibility(String status, LocalDateTime startTime, LocalDateTime endTime, int allocated,
+                       Long productId, int sellable, Integer quota, Integer available, Integer purchaseLimit) {}
+    Eligibility eligibility(long activityId, long productId);
+
     void insert(Activity row, String user);
     long insertedId();
     void edit(@Param("row") Activity row);

@@ -4,6 +4,8 @@ import com.teachdemo.seckill.dto.ApiResponse;
 import com.teachdemo.seckill.dto.DisplayData.*;
 import com.teachdemo.seckill.service.ActivityException;
 import com.teachdemo.seckill.service.DisplayService;
+import com.teachdemo.seckill.service.PurchaseEligibility;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,9 +19,21 @@ class DisplayController {
     private final DisplayService display;
     private final String token;
 
-    DisplayController(DisplayService display,@Value("${SECKILL_INTERNAL_TOKEN:${TRADE_INTERNAL_TOKEN:}}") String token) {
+    private final PurchaseEligibility eligibility;
+
+    DisplayController(DisplayService display, PurchaseEligibility eligibility,@Value("${SECKILL_INTERNAL_TOKEN:${TRADE_INTERNAL_TOKEN:}}") String token) {
+        this.eligibility = eligibility;
         this.display = display;
         this.token = token;
+    }
+
+    record PurchaseResult(String status) {}
+
+    @PostMapping(ROOT+"/{activityId}/products/{productId}/purchase")
+    ApiResponse<PurchaseResult> purchase(@AuthenticationPrincipal String user, @PathVariable long activityId,
+                                         @PathVariable long productId) {
+        eligibility.check(user,activityId,productId);
+        return new ApiResponse<>(true,"OK","资格校验通过，尚未扣库存或生成订单",new PurchaseResult("ELIGIBLE"));
     }
 
     @GetMapping(ROOT)

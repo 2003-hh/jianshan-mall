@@ -1,4 +1,5 @@
 server:
+  forward-headers-strategy: none
   address: ${APP_BIND_ADDRESS:127.0.0.1}
   port: ${SERVER_PORT:8081}
 spring:
@@ -46,3 +47,8 @@ spring:
               uri: ${MALL_ROUTE_URI:lb://mall-service}
               predicates:
                 - Path=/api/**,/products/**,/v3/api-docs/**,/swagger-ui/**
+
+seckill:
+  ip-limit:
+    capacity: ${SECKILL_IP_CAPACITY:60}
+    rate: ${SECKILL_IP_RATE:30}
