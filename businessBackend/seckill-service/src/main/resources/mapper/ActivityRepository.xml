@@ -97,4 +97,17 @@
     UPDATE seckill_activity SET status='ONGOING',updated_at=UTC_TIMESTAMP(6)
     WHERE status='SCHEDULED' AND start_time&lt;=UTC_TIMESTAMP(6) AND end_time>UTC_TIMESTAMP(6) ORDER BY start_time,id LIMIT 30
   </update>
+  <!-- 资格读取不使用展示缓存，也不以划拨后普通商品的剩余库存判断售罄。 -->
+  <select id="eligibility" resultType="com.teachdemo.seckill.repository.ActivityRepository$Eligibility">
+    SELECT a.status,a.start_time,a.end_time,
+      CASE WHEN t.business_no IS NOT NULL THEN 1 ELSE 0 END AS allocated,
+      i.product_id,CASE WHEN p.active=b'1' AND p.deleted_at IS NULL THEN 1 ELSE 0 END AS sellable,
+      i.total_stock,i.available_stock,i.limit_per_user
+    FROM seckill_activity a
+    LEFT JOIN seckill_stock_transfer t ON t.business_no=a.allocation_no AND t.activity_id=a.id
+      AND t.direction='ALLOCATE' AND t.status='SUCCESS'
+    LEFT JOIN seckill_activity_item i ON i.activity_id=a.id AND i.product_id=#{productId}
+    LEFT JOIN product p ON p.id=i.product_id
+    WHERE a.id=#{activityId}
+  </select>
 </mapper>

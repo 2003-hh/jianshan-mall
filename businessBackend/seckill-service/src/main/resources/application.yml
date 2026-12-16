@@ -36,3 +36,6 @@ seckill:
     local-capacity: 1000
     local-seconds: 15
     fallback-concurrency: 4
+  user-limit:
+    capacity: ${SECKILL_USER_CAPACITY:2}
+    rate: ${SECKILL_USER_RATE:2}

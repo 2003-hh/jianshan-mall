@@ -66,3 +66,34 @@
 启动 Docker Desktop，在 businessBackend 下执行 `docker compose -p jianshan-seckill -f seckill-service/redis-compose.yml up -d`。专用 Redis 监听 127.0.0.1:6386，使用独立数据卷，默认无需密码。已有专用实例可设置 SECKILL_REDIS_URL 和 SECKILL_REDIS_PASSWORD。重新加载 Maven，重启 product-service、seckill-service、api-gateway，保留原有 personal-service。无需改表。
 
 默认开售前 5 分钟分批预热，SECKILL_WARM_MINUTES 可调整。开售后丢失的库存不按配额重建。首次体验请在 Redis 就绪后发布新活动，访问网关 /api/mall/seckill/activities。停用本项目 Redis 可执行 `docker compose -p jianshan-seckill -f seckill-service/redis-compose.yml stop`。
+
+## 第 3 步 · 入口防刷与资格校验
+
+买家点击一次发送一次 `POST /api/mall/seckill/activities/{activityId}/products/{productId}/purchase`。空请求体，带商城 MALL_SESSION 和登录后获取的 X-CSRF-TOKEN。用户身份只取自 personal-service 的会话，不接收用户 ID 或动态秒杀令牌。提交时禁用按钮，勿自动重试。
+
+HTTP 200 示例
+
+```json
+{"success":true,"code":"OK","message":"资格校验通过，尚未扣库存或生成订单","data":{"status":"ELIGIBLE"}}
+```
+
+只显示返回的 message。ELIGIBLE 仅表示本次校验通过，不锁定名额，不扣库存，不创建订单，也不代表抢购成功。
+
+|HTTP|code|页面处理|
+|---|---|---|
+|400|INVALID_INPUT|路径参数格式无效|
+|401|UNAUTHORIZED|引导登录|
+|403|INVALID_CSRF_TOKEN、FORBIDDEN|重新获取 CSRF 或切换到买家账号|
+|429|IP_RATE_LIMITED、USER_RATE_LIMITED|提示稍后手动重试|
+|409|ACTIVITY_UNAVAILABLE、ACTIVITY_CANCELLED、ACTIVITY_NOT_STARTED、ACTIVITY_ENDED|显示活动状态并刷新场次|
+|409|PRODUCT_NOT_IN_ACTIVITY、PRODUCT_UNAVAILABLE、SOLD_OUT|显示商品不可参与或已抢光|
+|409|ALREADY_PURCHASED|提示查看原结果|
+|503|IP_UNAVAILABLE、SESSION_CHECK_UNAVAILABLE、ELIGIBILITY_UNAVAILABLE|暂时无法确认，稍后再试|
+
+### 额度与限购
+
+- 网关仅限制上述 POST，按 TCP 直连 IP 在单个网关实例内计数，忽略外部转发头。默认 SECKILL_IP_CAPACITY=60、SECKILL_IP_RATE=30。反向代理后方看到的是代理地址，同一代理共享 IP 额度。
+- 秒杀服务沿用第 2 步 Redis。每个已验证的买家账号只有一个 `jianshan:seckill:v1:user-bucket:{userId}`，跨设备、商品、场次和服务实例共享。默认 SECKILL_USER_CAPACITY=2、SECKILL_USER_RATE=2。容量为正整数，速率为每秒补充额度，允许正小数。额度在业务校验前消耗。
+- 时间范围为开始时刻至结束前。核对真实划拨结果、商品在售状态和本场库存，库存缺失时不放行。普通库存已全部划入活动时仍可校验。
+- 每人每场每种商品限购 1 件。当前无抢购记录表，只读取 `jianshan:seckill:v1:purchase:{activityId}:{productId}:{userId}`。本步不写限购记录，额度允许时可以再次校验。第 4 步须在 Lua 中复核活动、限购和余量，随原子预扣写入该键保存原抢购记录编号。
+- 无数据库变更。重新加载 Maven 后重启 api-gateway 和 seckill-service。沿用现有 personal-service 和 Redis 配置。
