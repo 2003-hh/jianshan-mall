@@ -410,7 +410,7 @@ form .inline{display:flex;align-items:center;gap:7px}
 @media(max-width:650px){
   .top{display:grid;grid-template-columns:1fr auto auto;gap:8px 14px}
   .top .search{grid-row:2;grid-column:1/-1;width:100%}
-  .top .site-nav{grid-column:1/-1;grid-row:3;justify-content:space-between}
+  .top .site-nav{grid-column:1/-1;grid-row:3;justify-content:space-between;gap:min(3vw,16px)}
   .top>.brand{font-size:22px;gap:6px}
   .brand .mark{transform:scale(.78);transform-origin:left center;width:43px}
   .account-layout>.filter{display:flex;flex-wrap:wrap;gap:2px;padding:6px}

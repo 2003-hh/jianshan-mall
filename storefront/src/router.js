@@ -15,6 +15,7 @@ const router = createRouter({
   scrollBehavior: (to, from, saved) => saved || { top: 0 },
   routes: [
     { path: '/', name: 'home', component: shop },
+    { path: '/seckill/:id?', name: 'seckill', component: () => import('./pages/Seckill.vue') },
     { path: '/products', name: 'catalog', component: shop },
     { path: '/products/:id', name: 'product', component: shop },
     { path: '/cart', name: 'cart', component: checkout, meta: privatePage },
