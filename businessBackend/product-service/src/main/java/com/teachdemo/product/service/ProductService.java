@@ -23,7 +23,11 @@ public class ProductService {
     private final ProductRepository products;
     private final CategoryService categories;
 
-    ProductService(ProductRepository products, CategoryService categories) {
+    private final org.springframework.context.ApplicationEventPublisher events;
+
+    ProductService(ProductRepository products, CategoryService categories,
+                   org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
         this.products = products;
         this.categories = categories;
     }
@@ -95,7 +99,9 @@ public class ProductService {
     @Transactional
     public Product edit(long id, Edit data) {
         checkVersion(data.version());
-        return updated(id, products.edit(id, productDetails(data)));
+        var result = updated(id, products.edit(id, productDetails(data)));
+        events.publishEvent(new DisplayNotifier.ProductChanged(id));
+        return result;
     }
 
     // 与发布共用商品行锁，拿锁后再读最新场次，防止下架与发布同时通过。
@@ -132,7 +138,10 @@ public class ProductService {
     public void delete(long id, long version) {
         checkVersion(version);
         protectActivity(id);
-        if (products.delete(id, version) == 1) return;
+        if (products.delete(id, version) == 1) {
+            events.publishEvent(new DisplayNotifier.ProductChanged(id));
+            return;
+        }
         Product product = adminDetail(id);
         if (product.version() != version) throw ProductException.stale();
         throw new ProductException(HttpStatus.CONFLICT, "PRODUCT_STILL_ACTIVE", "请先下架商品再删除");

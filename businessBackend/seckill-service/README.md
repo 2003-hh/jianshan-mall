@@ -48,3 +48,21 @@
 ## 隔离验收
 
 [verify_seckill.py](../acceptance/verify_seckill.py) 仅用于独立 QA 库。使用新建的 jianshan_qa_sk_数字 库，导入空库表结构时跳过 schema.sql 中的 CREATE DATABASE 和 USE，严禁指向开发库。隔离网关 18081 直连个人 18083、商品 18084、秒杀 18086，关闭 Nacos 注册。商品及个人服务、秒杀服务和脚本须使用相同 QA 库。秒杀服务的 SECKILL_STOCK_URL 指向 http://127.0.0.1:18087/internal/seckill/stock，由脚本代理商品接口并模拟丢响应。脚本使用 SECKILL_QA_DB、MYSQL_BIN、MYSQL_PORT（默认 13317）、MALL_DB_USER、MYSQL_PWD 和内部令牌，创建专用账号与商品。不得在常用库运行。
+
+## 第 2 步 · 游客展示
+
+网关 GET `/api/mall/seckill/activities?page=1&size=10` 与 GET `/api/mall/seckill/activities/{id}`，无需登录或 CSRF。响应包装同管理端。列表 data 为 `{serverTime,items,total,page,size}`，page 从 1 开始，size 为 1–100。按开始时间倒序、id 倒序，越界返回空数组。列表每项与以下详情 data 相同，serverTime 只在最外层返回一次。
+
+```json
+{"serverTime":"2027-01-02T02:10:00Z","id":12,"name":"限时特卖","description":"演示","status":"ONGOING","startTime":"2027-01-02T02:00:00Z","endTime":"2027-01-02T03:00:00Z","items":[{"productId":1,"productName":"耳机","imageUrl":"/products/qa.png","originalPrice":"599.00","seckillPrice":"99.00","purchaseLimit":1,"progressPercent":0,"soldOut":false}]}
+```
+
+- 只展示已确认划拨的 SCHEDULED、ONGOING、ENDED。CANCELLED 从列表移除，原详情返回 200、status=CANCELLED、items=[]。草稿、发布中、不存在统一 404 ACTIVITY_NOT_FOUND。
+- 时间为 UTC，按 serverTime 校准本地倒计时，到点或切回页面刷新。活动状态优先于单品进度。价格为元，两位小数字符串。进度为已消耗配额的整数百分比，非销量。未知时 progressPercent 显式为 null，soldOut=false，显示“库存更新中”。仅进行中且确认余量为零时显示已抢光。结束后库存归还不计作抢购。
+- 不返回精确库存，无购买入口。400 INVALID_INPUT 表示参数错误，503 DISPLAY_UNAVAILABLE 表示展示数据暂时不可用，请稍后刷新。
+
+### 本地启用游客展示
+
+启动 Docker Desktop，在 businessBackend 下执行 `docker compose -p jianshan-seckill -f seckill-service/redis-compose.yml up -d`。专用 Redis 监听 127.0.0.1:6386，使用独立数据卷，默认无需密码。已有专用实例可设置 SECKILL_REDIS_URL 和 SECKILL_REDIS_PASSWORD。重新加载 Maven，重启 product-service、seckill-service、api-gateway，保留原有 personal-service。无需改表。
+
+默认开售前 5 分钟分批预热，SECKILL_WARM_MINUTES 可调整。开售后丢失的库存不按配额重建。首次体验请在 Redis 就绪后发布新活动，访问网关 /api/mall/seckill/activities。停用本项目 Redis 可执行 `docker compose -p jianshan-seckill -f seckill-service/redis-compose.yml stop`。

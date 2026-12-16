@@ -66,6 +66,9 @@ class SeckillSecurity {
             }, AuthorizationFilter.class)
             .authorizeHttpRequests(auth -> auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers("/actuator/health").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/mall/seckill/activities",
+                    "/api/mall/seckill/activities/*").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.POST, "/internal/seckill/display/products/*").permitAll()
                 .requestMatchers(admin).hasRole("ADMIN")
                 .anyRequest().denyAll());
         return http.build();

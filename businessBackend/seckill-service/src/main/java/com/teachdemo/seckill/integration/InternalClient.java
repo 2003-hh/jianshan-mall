@@ -6,6 +6,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.List;
+import com.teachdemo.seckill.dto.DisplayData.Fact;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -18,6 +20,19 @@ public class InternalClient {
     public record Session(String userId, String roleCode) {}
     private final RestClient http;
     private final String sessionUrl, stockUrl, sessionToken, stockToken;
+    @Value("${seckill.product-url}")
+    private String productUrl;
+
+    public Fact[] facts(List<Long> ids) {
+        try {
+            var result = http.post().uri(productUrl).header("X-Trade-Internal-Token",sessionToken)
+                .body(ids).retrieve().body(Fact[].class);
+            if (result != null && result.length == ids.size()) return result;
+        } catch (RestClientException ex) {
+            throw new ActivityException(503,"DISPLAY_UNAVAILABLE","商品资料暂不可用");
+        }
+        throw new ActivityException(503,"DISPLAY_UNAVAILABLE","商品资料不完整");
+    }
 
     InternalClient(@Value("${seckill.session-url}") String sessionUrl, @Value("${seckill.stock-url}") String stockUrl,
                    @Value("${TRADE_INTERNAL_TOKEN:}") String sessionToken,
