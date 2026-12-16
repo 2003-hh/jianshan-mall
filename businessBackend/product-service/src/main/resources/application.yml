@@ -25,3 +25,4 @@ mybatis:
   mapper-locations: classpath:/mapper/*.xml
 product:
   admin-session-url: ${PRODUCT_ADMIN_SESSION_URL:http://127.0.0.1:8083/internal/product-admin/session}
+  seckill-display-url: ${SECKILL_DISPLAY_URL:http://127.0.0.1:8086/internal/seckill/display/products}

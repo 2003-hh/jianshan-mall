@@ -27,3 +27,12 @@ seckill:
   session-url: ${SECKILL_SESSION_URL:http://127.0.0.1:8083/internal/trade/session}
   stock-url: ${SECKILL_STOCK_URL:http://127.0.0.1:8084/internal/seckill/stock}
   retry-ms: 5000
+  product-url: ${SECKILL_PRODUCT_URL:http://127.0.0.1:8084/internal/trade/products}
+  display:
+    redis-url: ${SECKILL_REDIS_URL:redis://127.0.0.1:6386}
+    redis-password: ${SECKILL_REDIS_PASSWORD:}
+    warm-minutes: ${SECKILL_WARM_MINUTES:5}
+    warm-delay-ms: ${SECKILL_WARM_DELAY_MS:15000}
+    local-capacity: 1000
+    local-seconds: 15
+    fallback-concurrency: 4

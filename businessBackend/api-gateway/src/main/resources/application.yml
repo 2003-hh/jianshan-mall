@@ -21,7 +21,7 @@ spring:
               order: -5
               uri: ${SECKILL_ROUTE_URI:lb://seckill-service}
               predicates:
-                - Path=/api/admin/seckill/**
+                - Path=/api/admin/seckill/**,/api/mall/seckill/**
             - id: trade-support-websocket
               order: -4
               uri: ${TRADE_SUPPORT_WS_URI:lb:ws://trade-service}

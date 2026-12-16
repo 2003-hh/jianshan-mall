@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.seckill.repository.DisplayRepository">
+  <sql id="confirmed">
+    a.status IN ('SCHEDULED','ONGOING','ENDED','CANCELLED')
+    AND EXISTS (SELECT 1 FROM seckill_stock_transfer t WHERE t.business_no=a.allocation_no
+      AND t.activity_id=a.id AND t.direction='ALLOCATE' AND t.status='SUCCESS')
+  </sql>
+  <select id="page" resultType="long">
+    SELECT a.id FROM seckill_activity a WHERE <include refid="confirmed"/> AND a.status!='CANCELLED'
+    ORDER BY a.start_time DESC,a.id DESC LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="count" resultType="long">
+    SELECT COUNT(*) FROM seckill_activity a WHERE <include refid="confirmed"/> AND a.status!='CANCELLED'
+  </select>
+  <sql id="items">
+    FROM seckill_activity a JOIN seckill_activity_item i ON i.activity_id=a.id
+    WHERE <include refid="confirmed"/> AND a.id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    ORDER BY a.id,i.product_id
+  </sql>
+  <select id="rows" resultType="com.teachdemo.seckill.dto.DisplayData$Row">
+    SELECT a.id,a.name,a.description,a.start_time,a.end_time,i.product_id,i.product_name,i.seckill_price,i.limit_per_user
+    <include refid="items"/>
+  </select>
+  <select id="balances" resultType="com.teachdemo.seckill.dto.DisplayData$Balance">
+    SELECT a.id,a.status,i.product_id,i.total_stock,i.available_stock,i.pending_return_stock,i.returned_stock
+    <include refid="items"/>
+  </select>
+  <select id="upcoming" resultType="long">
+    SELECT a.id FROM seckill_activity a WHERE <include refid="confirmed"/> AND a.status='SCHEDULED'
+      AND a.start_time > UTC_TIMESTAMP(6) AND a.start_time &lt;= DATE_ADD(UTC_TIMESTAMP(6),INTERVAL #{minutes} MINUTE)
+      AND a.id > #{cursor} ORDER BY a.id LIMIT 30
+  </select>
+  <select id="related" resultType="long">
+    SELECT a.id FROM seckill_activity a JOIN seckill_activity_item i ON i.activity_id=a.id
+    WHERE i.product_id=#{productId} AND <include refid="confirmed"/> AND a.status!='CANCELLED'
+  </select>
+</mapper>

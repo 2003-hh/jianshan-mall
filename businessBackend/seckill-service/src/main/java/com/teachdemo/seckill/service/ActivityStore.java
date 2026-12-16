@@ -11,6 +11,8 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
+import com.teachdemo.seckill.dto.DisplayData.Changed;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import static com.teachdemo.seckill.dto.ActivityData.Status.*;
@@ -22,7 +24,10 @@ public class ActivityStore {
     private final ActivityRepository db;
     private final ObjectMapper json;
 
-    public ActivityStore(ActivityRepository db, ObjectMapper json) {
+    private final ApplicationEventPublisher events;
+
+    public ActivityStore(ActivityRepository db, ObjectMapper json, ApplicationEventPublisher events) {
+        this.events = events;
         this.db = db;
         this.json = json;
     }
@@ -153,6 +158,7 @@ public class ActivityStore {
 
     private String close(Activity row, Status target) {
         db.state(row.id(),target,row.allocationNo(),null);
+        events.publishEvent(new Changed(row.id(),false,false));
         // 只拿可售余量生成归还清单，不能把已占用或已售出部分按总配额加回。
         var lines = db.items(row.id()).stream().filter(i -> i.availableStock()>0)
             .map(i -> new Line(i.productId(),i.availableStock(),i.seckillPrice())).toList();
@@ -179,6 +185,7 @@ public class ActivityStore {
             var clock = now();
             if (!clock.isBefore(row.endTime())) return close(row,ENDED);
             db.state(row.id(),clock.isBefore(row.startTime()) ? SCHEDULED : ONGOING,row.allocationNo(),null);
+            events.publishEvent(new Changed(row.id(),true,!clock.isBefore(row.startTime())));
         } else {
             for (var line : batch.lines()) {
                 if (db.returned(row.id(),line.productId(),line.quantity()) != 1) throw conflict();
