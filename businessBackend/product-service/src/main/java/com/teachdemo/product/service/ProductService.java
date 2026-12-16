@@ -98,10 +98,18 @@ public class ProductService {
         return updated(id, products.edit(id, productDetails(data)));
     }
 
-    @Transactional
+    // 与发布共用商品行锁，拿锁后再读最新场次，防止下架与发布同时通过。
+    private void protectActivity(long id) {
+        products.lockTradeFacts(List.of(id));
+        if (products.inSeckill(id))
+            throw new ProductException(HttpStatus.CONFLICT, "PRODUCT_IN_SECKILL", "请先取消或结束关联秒杀活动");
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Product status(long id, Status change) {
         checkVersion(change.version());
         if (change.active() == null) throw ProductException.invalid("请选择上架状态");
+        if (!change.active()) protectActivity(id);
         Product row = adminDetail(id);
         if (row.version() != change.version()) throw ProductException.stale();
         if (change.active()) {
@@ -120,9 +128,10 @@ public class ProductService {
         return updated(id, products.stock(id, change));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(long id, long version) {
         checkVersion(version);
+        protectActivity(id);
         if (products.delete(id, version) == 1) return;
         Product product = adminDetail(id);
         if (product.version() != version) throw ProductException.stale();

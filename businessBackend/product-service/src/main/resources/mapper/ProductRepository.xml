@@ -119,4 +119,8 @@
     UPDATE product SET deleted_at = CURRENT_TIMESTAMP(6), version = version + 1, updated_at = CURRENT_TIMESTAMP(6)
     WHERE id = #{id} AND version = #{version} AND deleted_at IS NULL AND COALESCE(active, b'0') = b'0'
   </update>
+  <select id="inSeckill" resultType="boolean">
+    SELECT EXISTS(SELECT 1 FROM seckill_activity_item i JOIN seckill_activity a ON a.id=i.activity_id
+      WHERE i.product_id=#{id} AND a.status IN ('PUBLISHING','SCHEDULED','ONGOING'))
+  </select>
 </mapper>

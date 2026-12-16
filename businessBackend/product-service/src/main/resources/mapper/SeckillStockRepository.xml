@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.product.repository.SeckillStockRepository">
+  <!-- 0 行串行化同号请求，即使两批商品完全不相交。 -->
+  <insert id="anchor">
+    INSERT INTO product_stock_operation(business_no,product_id,original_no,direction,quantity,request_digest,status,created_at)
+    VALUES(#{no},0,#{batch.originalNo},#{batch.direction},0,#{digest},'INIT',UTC_TIMESTAMP(6))
+    ON DUPLICATE KEY UPDATE business_no=product_stock_operation.business_no
+  </insert>
+  <sql id="result">
+    SELECT business_no,request_digest,status,failure_reason FROM product_stock_operation
+    WHERE business_no=#{no} AND product_id=0
+  </sql>
+  <select id="find" resultType="com.teachdemo.product.dto.TransferData$Result"><include refid="result"/></select>
+  <select id="lock" resultType="com.teachdemo.product.dto.TransferData$Result"><include refid="result"/> FOR UPDATE</select>
+  <select id="remaining" resultType="integer">
+    SELECT quantity-returned_quantity FROM product_stock_operation WHERE business_no=#{no}
+    AND product_id=#{id} AND direction='ALLOCATE' AND status='SUCCESS' FOR UPDATE
+  </select>
+  <update id="credit">
+    UPDATE product_stock_operation SET returned_quantity=returned_quantity+#{quantity}
+    WHERE business_no=#{no} AND product_id=#{id} AND direction='ALLOCATE' AND status='SUCCESS'
+      AND quantity-returned_quantity >= #{quantity}
+  </update>
+  <update id="adjust">
+    UPDATE product SET stock=stock+#{delta},version=version+1,updated_at=CURRENT_TIMESTAMP(6)
+    WHERE id=#{id} AND stock+#{delta} BETWEEN 0 AND 2147483647
+  </update>
+  <insert id="recordLines">
+    INSERT INTO product_stock_operation(business_no,product_id,original_no,direction,quantity,request_digest,status,failure_reason,created_at)
+    VALUES <foreach collection="batch.lines" item="line" separator=",">
+      (#{no},#{line.productId},#{batch.originalNo},#{batch.direction},#{line.quantity},#{result.digest},
+       #{result.status},#{result.failureReason},UTC_TIMESTAMP(6))
+    </foreach>
+  </insert>
+  <update id="finish">
+    UPDATE product_stock_operation SET status=#{status},failure_reason=#{failureReason}
+    WHERE business_no=#{businessNo} AND product_id=0
+  </update>
+</mapper>

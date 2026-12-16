@@ -31,5 +31,6 @@ public interface ProductRepository {
     int edit(@Param("id") long id, @Param("details") Edit details);
     int status(@Param("id") long id, @Param("change") Status change);
     int stock(@Param("id") long id, @Param("change") Stock change);
+    boolean inSeckill(@Param("id") long id);
     int delete(@Param("id") long id, @Param("version") long version);
 }

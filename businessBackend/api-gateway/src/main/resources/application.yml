@@ -17,6 +17,11 @@ spring:
           httpclient:
             response-timeout: 55s
           routes:
+            - id: seckill
+              order: -5
+              uri: ${SECKILL_ROUTE_URI:lb://seckill-service}
+              predicates:
+                - Path=/api/admin/seckill/**
             - id: trade-support-websocket
               order: -4
               uri: ${TRADE_SUPPORT_WS_URI:lb:ws://trade-service}
