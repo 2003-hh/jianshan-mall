@@ -29,43 +29,59 @@ const money = value => value == null ? '—' : '¥' + Number(value).toFixed(2)
 const known = item => Number.isInteger(item.progressPercent) && item.progressPercent >= 0 && item.progressPercent <= 100
 const store = useStore()
 const pending = ref('')
-const feedback = ref(null)
+const feedback = ref('')
+let noticeTimer
+const retry = '暂时无法参与，请稍后再试'
+const frequent = '操作太频繁，请稍后再试'
+const messages = new Map(Object.entries({
+  FORBIDDEN: '仅限买家参与，请切换到买家账号',
+  INVALID_CSRF_TOKEN: '请刷新页面后重试',
+  IP_RATE_LIMITED: frequent, USER_RATE_LIMITED: frequent,
+  ACTIVITY_UNAVAILABLE: '活动暂不可用，请查看其他场次',
+  ACTIVITY_CANCELLED: '活动已取消，请查看其他场次',
+  ACTIVITY_NOT_STARTED: '活动尚未开始，请等待开场',
+  ACTIVITY_ENDED: '活动已结束，请查看其他场次',
+  PRODUCT_NOT_IN_ACTIVITY: '该商品未参加本场活动，请刷新场次',
+  PRODUCT_UNAVAILABLE: '商品暂不可用，请看看其他商品',
+  SOLD_OUT: '这件商品已抢光，看看其他商品吧',
+  ALREADY_PURCHASED: '你已参与过，请查看原抢购结果',
+  IP_UNAVAILABLE: retry, SESSION_CHECK_UNAVAILABLE: retry, ELIGIBILITY_UNAVAILABLE: retry,
+}))
+function notify(message) {
+  clearTimeout(noticeTimer)
+  feedback.value = message
+  noticeTimer = setTimeout(() => { feedback.value = '' }, 3200)
+}
 const keyOf = (row, item) => row.id + '/' + item.productId
 function available(row, item, time = now.value) {
   return row.status === 'ONGOING' && time >= Date.parse(row.startTime) && time < Date.parse(row.endTime)
     && known(item) && item.soldOut === false
 }
 
-watch([id, page, () => store.user?.userId], () => { feedback.value = null })
+watch([id, page, () => store.user?.userId], () => { feedback.value = '' })
 
 async function purchase(row, item) {
   if (pending.value || loading.value || !available(row, item, performance.now() + offset)) return
   const source = route.fullPath
-  const prompt = () => requestLogin({
-    source, next: source, title: '登录后参与秒杀', detail: item.productName + ' · 登录后请再次点击立即抢购',
+  const prompt = (expired = false) => requestLogin({
+    source, next: source, title: expired ? '登录已失效，请重新登录' : '登录后参与秒杀', detail: item.productName + ' · 登录后请再次点击立即抢购',
   })
   if (!store.user) return prompt()
   const userId = store.user.userId
   const key = keyOf(row, item)
   pending.value = key
-  feedback.value = null
+  feedback.value = ''
   const current = () => !controller.signal.aborted && route.fullPath === source
   try {
     const data = await store.privateRequest('/seckill/activities/' + row.id + '/products/' + item.productId + '/purchase', { method: 'POST' })
     if (!current() || store.user?.userId !== userId) return
-    feedback.value = { key, message: data?.status === 'ELIGIBLE'
-      ? '资格校验通过，尚未扣库存或生成订单' : '暂时无法确认抢购资格，请稍后重试。' }
+    notify(data?.status === 'ELIGIBLE' ? '你符合参与条件' : retry)
   } catch (e) {
     if (!current() || e.name === 'AbortError') return
-    if (e.status === 401 || !store.user) return prompt()
+    if (e.status === 401 || !store.user) return prompt(true)
     if (store.user.userId !== userId) return
-    const reasons = {
-      403: '安全验证失败，请刷新页面后重试。',
-      409: e.message || '当前不满足抢购条件，请刷新场次。',
-      429: '操作过于频繁，请稍后重试。',
-      503: '库存或资格暂时无法确认，请稍后重试。',
-    }
-    feedback.value = { key, message: reasons[e.status] || '暂时无法校验资格，请稍后重试。' }
+    notify(messages.get(e.code) || retry)
+    if (e.status === 409 && messages.has(e.code) && e.code !== 'ALREADY_PURCHASED') void load()
   } finally {
     pending.value = ''
   }
@@ -136,6 +152,7 @@ onMounted(() => {
   window.addEventListener('focus',resume)
 })
 onUnmounted(() => {
+  clearTimeout(noticeTimer)
   clearInterval(clock)
   clearTimeout(resumeTimer)
   controller?.abort()
@@ -145,6 +162,7 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <Teleport to="body"><p v-if="feedback" class="sale-toast" role="status">{{ feedback }}</p></Teleport>
   <Breadcrumbs :parents="parents" :current="id ? '场次详情' : '限时秒杀'" />
   <div class="between page-title">
     <h1>{{ id ? '场次详情' : '限时秒杀' }}</h1>
@@ -153,14 +171,15 @@ onUnmounted(() => {
   <p v-if="error" class="panel" role="alert">{{ error }}</p>
   <p v-else-if="!sessions.length" class="panel" role="status">{{ loading ? '正在读取活动…' : '暂无秒杀活动，稍后再来看看。' }}</p>
   <template v-else>
-    <p class="intro">当前仅校验抢购资格，不扣库存，不生成订单。</p>
+
     <section v-for="row in sessions" :key="row.id" class="session">
       <header>
         <div>
-          <p>{{ labels[row.status] }}　{{ countdown(row) }}</p>
+          <p>{{ labels[row.status] }}</p>
           <h2>{{ row.name }}</h2>
           <p>{{ time(row.startTime) }} 至 {{ time(row.endTime) }}</p>
         </div>
+        <strong v-if="countdown(row)" class="timer">{{ countdown(row) }}</strong>
         <RouterLink v-if="!id" :to="{path:'/seckill/'+row.id,query:listing(page).query}">场次详情　→</RouterLink>
       </header>
       <p v-if="row.status==='CANCELLED'" class="panel" role="status">活动已取消。</p>
@@ -168,21 +187,22 @@ onUnmounted(() => {
         <p v-if="row.description" class="description">{{ row.description }}</p>
         <div class="offers">
           <article v-for="item in row.items" :key="item.productId">
-            <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.productName" loading="lazy" referrerpolicy="no-referrer">
-            <h3>{{ item.productName }}</h3>
-            <small>每人限购 {{ item.purchaseLimit }} 件</small>
-            <p class="prices"><strong aria-label="秒杀价">{{ money(item.seckillPrice) }}</strong> <del aria-label="普通价">{{ money(item.originalPrice) }}</del></p>
+            <div class="photo">
+              <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.productName" loading="lazy" referrerpolicy="no-referrer">
+              <small v-else>暂无图片</small>
+            </div>
+            <h3 :title="item.productName">{{ item.productName }}</h3>
+            <p class="prices"><strong aria-label="秒杀价">{{ money(item.seckillPrice) }}</strong><del aria-label="普通价">{{ money(item.originalPrice) }}</del></p>
             <div class="between stock">
-              <span>{{ row.status === 'ONGOING' && item.soldOut ? '已抢光' : labels[row.status] }}</span>
+              <span>限购 {{ item.purchaseLimit }} 件</span>
               <span>{{ known(item) ? '已抢 ' + item.progressPercent + '%' : '库存更新中' }}</span>
             </div>
             <progress v-if="known(item)" max="100" :value="item.progressPercent" aria-label="已抢比例"></progress>
-            <small v-if="countdown(row)">{{ countdown(row) }}</small>
             <button v-if="available(row,item)" class="btn enter-sale"
               :disabled="!!pending || loading || store.sessionState === 'unknown'" @click="purchase(row,item)">
-              {{ pending === keyOf(row,item) ? '正在校验…' : '立即抢购' }}
+              {{ pending === keyOf(row,item) ? '提交中…' : '立即抢购' }}
             </button>
-            <p v-if="feedback?.key === keyOf(row,item)" role="status" class="result">{{ feedback.message }}</p>
+            <span v-else class="unavailable">{{ row.status !== 'ONGOING' ? labels[row.status] : item.soldOut ? '已抢光' : '暂不可抢' }}</span>
           </article>
         </div>
       </template>
@@ -196,9 +216,12 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.enter-sale { width:100%; margin-top:14px }
-.result { margin-top:10px; font-size:14px; color:var(--ink) }
-.intro,.description { color:var(--sub); margin:0 0 18px }
+.sale-toast { position:fixed; z-index:1000; bottom:calc(32px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:max-content; max-width:90vw; background:#17382f; color:white; padding:11px 20px; border-radius:10px; box-shadow:0 5px 22px #12271c26; font-size:15px; text-align:center; pointer-events:none }
+.timer { margin-left:auto; color:#f4dfb3; font-size:20px; font-weight:500 }
+header > div { min-width:0; flex:1 1 310px }
+.enter-sale,.unavailable { width:100%; margin-top:auto; min-height:46px; display:grid; place-items:center }
+.unavailable { background:var(--tint); color:var(--sub) }
+.description { color:var(--sub); margin:0 0 18px }
 .session { margin-bottom:40px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
 .session header { padding:24px 28px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; background:var(--ink); color:var(--paper) }
 header h2 { margin:6px 0 10px }
@@ -206,20 +229,25 @@ header p,header a { font-size:14px; color:#f1e0bd }
 header p:last-child { color:#dbe5da }
 .description { margin-top:16px }
 .offers { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-top:16px }
-article { background:white; padding:20px }
-img { width:100%; aspect-ratio:4/3; object-fit:contain; margin-bottom:14px }
-h3 { font-size:17px; font-weight:500 }
-.prices { margin:12px 0; color:var(--sub); font-size:14px }
+article { display:flex; flex-direction:column; min-width:0; background:white; padding:18px }
+.photo { display:grid; place-items:center; aspect-ratio:4/3; margin-bottom:14px; overflow:hidden }
+img { width:100%; aspect-ratio:4/3; object-fit:contain; height:100% }
+h3 { font-size:17px; font-weight:500; line-height:1.45; height:2.9em; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+.prices { display:flex; flex-wrap:wrap; align-items:baseline; margin:6px 0 12px; color:var(--sub); font-size:14px }
 .prices strong { color:#90432a; font-size:24px; margin-right:8px }
-.stock { font-size:14px; flex-wrap:wrap; gap:4px }
-progress { display:block; width:100%; height:7px; border:none; border-radius:6px; overflow:hidden; margin:7px 0; background:var(--tint); accent-color:#a85a38 }
+.stock { margin-bottom:8px; font-size:14px; flex-wrap:wrap; gap:4px }
+progress { display:block; width:100%; height:7px; border:none; border-radius:6px; overflow:hidden; margin:7px 0 16px; background:var(--tint); accent-color:#a85a38 }
 progress::-webkit-progress-bar { background:var(--tint) }
 progress::-webkit-progress-value { background:#a85a38 }
 .pager { display:flex; justify-content:center; align-items:center; gap:16px; margin-bottom:30px }
 @media(max-width:1000px){.offers{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:720px){
   .offers{grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px}
-  article{padding:12px}
+  article{padding:10px}
+  h3{font-size:15px}
+  .timer{margin-left:0;font-size:16px}
+  .enter-sale,.unavailable{font-size:14px;padding-inline:4px}
+  .prices del{font-size:12px}
   .session header{padding:18px}
   .prices strong{font-size:19px}
   .stock,article small{font-size:12px}
