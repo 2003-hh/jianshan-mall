@@ -1,0 +1,36 @@
+package com.teachdemo.seckill.repository;
+
+import com.teachdemo.seckill.entity.Rows.*;
+import com.teachdemo.seckill.dto.ActivityData.*;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+@Mapper
+public interface ActivityRepository {
+    void insert(Activity row, String user);
+    long insertedId();
+    void edit(@Param("row") Activity row);
+    void deleteItems(long id);
+    void delete(long id);
+    void insertItems(long id, List<Item> items);
+    Activity get(long id, boolean lock);
+    List<Activity> list(String keyword, Status status, LocalDateTime now, int size, long offset);
+    long count(String keyword, Status status, LocalDateTime now);
+    List<Item> items(long id);
+    Product product(long id);
+    boolean overlaps(@Param("row") Activity row);
+    void state(long id, Status status, String allocation, String reason);
+    void activate(long id);
+    void moveToPending(long id);
+    int returned(long id, long productId, int quantity);
+    void enqueue(String no, String original, long id, String direction, String snapshot);
+    Task task(String no);
+    int claim(String no);
+    int finish(String no, int attempts, String status, String reason);
+    void retry(String no, int attempts, String reason);
+    List<String> due();
+    List<Long> expired();
+    void startDue();
+}

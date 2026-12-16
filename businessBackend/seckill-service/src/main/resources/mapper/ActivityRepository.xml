@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.seckill.repository.ActivityRepository">
+  <insert id="insert">
+    INSERT INTO seckill_activity(name,description,start_time,end_time,payment_timeout_minutes,created_by,created_at,updated_at)
+    VALUES(#{row.name},#{row.description},#{row.startTime},#{row.endTime},#{row.paymentTimeoutMinutes},#{user},UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+  </insert>
+  <select id="insertedId" resultType="long">SELECT LAST_INSERT_ID()</select>
+  <update id="edit">
+    UPDATE seckill_activity SET name=#{row.name},description=#{row.description},start_time=#{row.startTime},
+      end_time=#{row.endTime},payment_timeout_minutes=#{row.paymentTimeoutMinutes},failure_reason=NULL,updated_at=UTC_TIMESTAMP(6)
+    WHERE id=#{row.id} AND status='DRAFT'
+  </update>
+  <delete id="deleteItems">DELETE FROM seckill_activity_item WHERE activity_id=#{id}</delete>
+  <delete id="delete">DELETE FROM seckill_activity WHERE id=#{id} AND status='DRAFT'</delete>
+  <insert id="insertItems">
+    INSERT INTO seckill_activity_item(activity_id,product_id,product_name,seckill_price,total_stock) VALUES
+    <foreach collection="items" item="i" separator=",">
+      (#{id},#{i.productId},#{i.productName},#{i.seckillPrice},#{i.totalStock})
+    </foreach>
+  </insert>
+  <sql id="fields">id,name,description,start_time,end_time,payment_timeout_minutes,status,allocation_no,failure_reason</sql>
+  <select id="get" resultType="com.teachdemo.seckill.entity.Rows$Activity">
+    SELECT <include refid="fields"/> FROM seckill_activity WHERE id=#{id} <if test="lock">FOR UPDATE</if>
+  </select>
+  <sql id="filters">
+    <where>
+      <if test="keyword != null">AND LOCATE(#{keyword},name)>0</if>
+      <if test="status != null">
+        AND CASE WHEN status IN ('SCHEDULED','ONGOING') THEN
+          CASE WHEN end_time &lt;= #{now} THEN 'ENDED' WHEN start_time > #{now} THEN 'SCHEDULED' ELSE 'ONGOING' END
+          ELSE status END = #{status}
+      </if>
+    </where>
+  </sql>
+  <select id="list" resultType="com.teachdemo.seckill.entity.Rows$Activity">
+    SELECT <include refid="fields"/> FROM seckill_activity <include refid="filters"/> ORDER BY id DESC LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="count" resultType="long">SELECT COUNT(*) FROM seckill_activity <include refid="filters"/></select>
+  <select id="items" resultType="com.teachdemo.seckill.dto.ActivityData$Item">
+    SELECT product_id,product_name,seckill_price,total_stock,available_stock,pending_return_stock,returned_stock,limit_per_user
+    FROM seckill_activity_item WHERE activity_id=#{id} ORDER BY product_id
+  </select>
+  <select id="product" resultType="com.teachdemo.seckill.entity.Rows$Product">
+    SELECT name,price,active FROM product WHERE id=#{id} AND deleted_at IS NULL FOR UPDATE
+  </select>
+  <select id="overlaps" resultType="boolean">
+    SELECT EXISTS(SELECT 1 FROM seckill_activity_item mine JOIN seckill_activity_item other ON other.product_id=mine.product_id
+      JOIN seckill_activity a ON a.id=other.activity_id WHERE mine.activity_id=#{row.id} AND a.id!=#{row.id}
+      AND a.status IN ('PUBLISHING','SCHEDULED','ONGOING') AND a.start_time &lt; #{row.endTime} AND a.end_time > #{row.startTime})
+  </select>
+  <update id="state">
+    UPDATE seckill_activity SET status=#{status},allocation_no=#{allocation},failure_reason=#{reason},updated_at=UTC_TIMESTAMP(6)
+    WHERE id=#{id}
+  </update>
+  <update id="activate">
+    UPDATE seckill_activity_item SET available_stock=total_stock,version=version+1 WHERE activity_id=#{id}
+  </update>
+  <update id="moveToPending">
+    UPDATE seckill_activity_item SET pending_return_stock=pending_return_stock+available_stock,
+      available_stock=0,version=version+1 WHERE activity_id=#{id} AND available_stock>0
+  </update>
+  <update id="returned">
+    UPDATE seckill_activity_item SET pending_return_stock=pending_return_stock-#{quantity},
+      returned_stock=returned_stock+#{quantity},version=version+1
+    WHERE activity_id=#{id} AND product_id=#{productId} AND pending_return_stock>=#{quantity}
+  </update>
+  <insert id="enqueue">
+    INSERT INTO seckill_stock_transfer(business_no,original_no,activity_id,direction,snapshot,status,next_retry_at,created_at,updated_at)
+    VALUES(#{no},#{original},#{id},#{direction},#{snapshot},'PENDING',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))
+  </insert>
+  <select id="task" resultType="com.teachdemo.seckill.entity.Rows$Task">
+    SELECT business_no,activity_id,direction,snapshot,attempts FROM seckill_stock_transfer WHERE business_no=#{no}
+  </select>
+  <update id="claim">
+    UPDATE seckill_stock_transfer SET attempts=attempts+1,next_retry_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 20 SECOND),
+      updated_at=UTC_TIMESTAMP(6) WHERE business_no=#{no} AND status='PENDING' AND next_retry_at&lt;=UTC_TIMESTAMP(6)
+  </update>
+  <update id="finish">
+    UPDATE seckill_stock_transfer SET status=#{status},failure_reason=#{reason},next_retry_at=NULL,updated_at=UTC_TIMESTAMP(6)
+    WHERE business_no=#{no} AND status='PENDING' AND attempts=#{attempts}
+  </update>
+  <update id="retry">
+    UPDATE seckill_stock_transfer SET next_retry_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 5 SECOND),
+      failure_reason=#{reason},updated_at=UTC_TIMESTAMP(6)
+    WHERE business_no=#{no} AND status='PENDING' AND attempts=#{attempts}
+  </update>
+  <select id="due" resultType="string">
+    SELECT business_no FROM seckill_stock_transfer WHERE status='PENDING' AND next_retry_at&lt;=UTC_TIMESTAMP(6)
+    ORDER BY next_retry_at,business_no LIMIT 10
+  </select>
+  <select id="expired" resultType="long">
+    SELECT id FROM seckill_activity WHERE status IN ('SCHEDULED','ONGOING') AND end_time&lt;=UTC_TIMESTAMP(6)
+    ORDER BY end_time,id LIMIT 30
+  </select>
+  <update id="startDue">
+    UPDATE seckill_activity SET status='ONGOING',updated_at=UTC_TIMESTAMP(6)
+    WHERE status='SCHEDULED' AND start_time&lt;=UTC_TIMESTAMP(6) AND end_time>UTC_TIMESTAMP(6) ORDER BY start_time,id LIMIT 30
+  </update>
+</mapper>
