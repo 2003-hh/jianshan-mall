@@ -301,6 +301,14 @@ watch([product, () => store.user], ([item, user]) => {
       </div>
     </section>
 
+    <RouterLink to="/seckill" class="sale-entry">
+      <span class="wrap">
+        <b>限时秒杀</b>
+        <span>查看场次与秒杀价</span>
+        <strong>浏览活动　→</strong>
+      </span>
+    </RouterLink>
+
     <section v-if="selectionProducts.length && !loading && !error" ref="homeSelection" class="home-selection" aria-labelledby="home-selection-title">
       <div class="wrap">
         <div class="between home-selection-heading">
@@ -499,3 +507,13 @@ watch([product, () => store.user], ([item, user]) => {
     <RouterLink class="btn" to="/products">浏览全部商品</RouterLink>
   </div>
 </template>
+
+<style scoped>
+.sale-entry { display:block; background:#213f35; color:#fffdf4 }
+.sale-entry .wrap { display:flex; align-items:center; gap:24px; padding-block:22px }
+.sale-entry b { font:700 24px var(--serif); letter-spacing:.05em }
+.sale-entry .wrap span { color:#d6dfd4; border-left:1px solid #687f73; padding-left:24px; font-size:14px }
+.sale-entry strong { margin-left:auto; color:#f3dfb8; font-weight:500 }
+.sale-entry:hover { text-decoration:none; background:#294b40 }
+@media(max-width:600px){.sale-entry .wrap span{display:none}.sale-entry b{font-size:20px}.sale-entry .wrap{padding-block:16px}}
+</style>

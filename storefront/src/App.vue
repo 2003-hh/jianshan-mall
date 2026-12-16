@@ -38,6 +38,7 @@ watch(
         <RouterLink to="/">首页精选</RouterLink>
         <RouterLink to="/products">全部商品</RouterLink>
         <RouterLink to="/orders">我的订单</RouterLink>
+        <RouterLink to="/seckill">限时秒杀</RouterLink>
       </nav>
 
       <form

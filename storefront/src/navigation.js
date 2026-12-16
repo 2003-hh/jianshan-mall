@@ -1,4 +1,4 @@
-const publicRoutes = ['home', 'catalog', 'product']
+const publicRoutes = ['home', 'catalog', 'product', 'seckill']
 
 export function returnTarget(router, value, publicOnly = false) {
   if (typeof value !== 'string' || !/^\/(?!\/)/.test(value) || value.includes('\\')) return null
