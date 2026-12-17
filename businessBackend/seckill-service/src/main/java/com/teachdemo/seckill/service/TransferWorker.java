@@ -52,6 +52,10 @@ public class TransferWorker {
             try { store.expire(id); }
             catch (RuntimeException ex) { LOG.warn("活动 {} 到期处理失败",id,ex); }
         }
+        for (String id : db.releases()) {
+            try { store.returnOne(id); }
+            catch (RuntimeException ex) { LOG.warn("秒杀订单 {} 归还待核实",id); }
+        }
         for (String no : db.due()) {
             try { process(no); }
             catch (RuntimeException ex) { LOG.warn("库存任务 {} 恢复失败",no,ex); }

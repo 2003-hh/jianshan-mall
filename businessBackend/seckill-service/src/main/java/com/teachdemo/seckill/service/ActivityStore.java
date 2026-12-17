@@ -210,6 +210,17 @@ public class ActivityStore {
         return enqueue(row.id(),new Batch("RETURN",row.allocationNo(),lines));
     }
 
+    // 取消或可售退款独立归还普通库存，不重开已消费的抢购名额。
+    public void returnOne(String id) {
+        var ticket=db.ticket(id);
+        if (ticket==null || !"REQUESTED".equals(ticket.releaseState())) return;
+        var row=load(ticket.activityId(),true);
+        var item=db.items(row.id()).stream().filter(i -> i.productId()==ticket.productId()).findFirst().orElseThrow();
+        var no=enqueue(row.id(),new Batch("RETURN",row.allocationNo(),
+            List.of(new Line(item.productId(),1,item.seckillPrice()))));
+        if (db.queueReturn(id,no)!=1 || db.pendingOne(row.id(),item.productId())!=1) throw conflict();
+    }
+
     public Task claim(String no) { return db.claim(no)==1 ? db.task(no) : null; }
 
     public String confirm(Task task, Batch batch, Result result) {
@@ -230,6 +241,7 @@ public class ActivityStore {
             db.state(row.id(),clock.isBefore(row.startTime()) ? SCHEDULED : ONGOING,row.allocationNo(),null);
             events.publishEvent(new Changed(row.id(),true,!clock.isBefore(row.startTime())));
         } else {
+            db.released(task.businessNo());
             for (var line : batch.lines()) {
                 if (db.returned(row.id(),line.productId(),line.quantity()) != 1) throw conflict();
             }

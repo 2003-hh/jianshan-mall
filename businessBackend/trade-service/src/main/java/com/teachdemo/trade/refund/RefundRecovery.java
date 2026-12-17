@@ -61,6 +61,11 @@ class RefundRecovery {
 
     // 让商品服务按原订单号回补库存，重试沿用原订单号。
     private void release(RefundTask task) {
+        Boolean result=store.seckillReturn(task.orderNo());
+        if (result!=null) {
+            store.releaseResult(task,result);
+            return;
+        }
         var lines = store.stockLines(task.orderNo());
         boolean released = false;
         try {

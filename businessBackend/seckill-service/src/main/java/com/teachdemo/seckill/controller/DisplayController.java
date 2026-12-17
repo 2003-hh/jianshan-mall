@@ -35,8 +35,9 @@ class DisplayController {
 
     @PostMapping(ROOT+"/{activityId}/products/{productId}/purchase")
     ApiResponse<PurchaseEligibility.Result> purchase(@AuthenticationPrincipal String user, @PathVariable long activityId,
-                                         @PathVariable long productId) {
-        return new ApiResponse<>(true,"OK","已抢到，等待生成订单",eligibility.purchase(user,activityId,productId));
+                                         @PathVariable long productId,
+            @RequestAttribute(value="defaultAddress",required=false) com.teachdemo.seckill.integration.InternalClient.Address address) {
+        return ApiResponse.ok(eligibility.purchase(user,activityId,productId,address));
     }
 
     @GetMapping(ROOT)

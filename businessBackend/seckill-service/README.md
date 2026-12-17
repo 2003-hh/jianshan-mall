@@ -83,7 +83,7 @@ POST 首次和重复预扣均返回 HTTP 200，重复提交沿用原 recordId。
 {"success":true,"code":"OK","message":"success","data":{"status":"NONE","recordId":null,"progressPercent":null,"soldOut":false}}
 ```
 
-登录后刷新或 POST 超时时按需 GET，不自动重发。本人 PENDING 优先于售罄和结束，禁用按钮。进度未知时沿用游客展示。当前不建单、不支付，不再次扣普通库存。
+登录后刷新或 POST 超时时按需 GET，不自动重发。本人 PENDING 优先于售罄和结束，禁用按钮。进度未知时沿用游客展示。第 5 步起自动建单，不再次扣普通库存。
 
 |HTTP|code|页面处理|
 |---|---|---|
@@ -108,3 +108,22 @@ POST 首次和重复预扣均返回 HTTP 200，重复提交沿用原 recordId。
 - 原 stock:{activityId}:{productId} 字符串在预热、首次预扣或关场时继承有效余量并原地切换 Hash。开售后缺失或异常不能按原配额重建。开售前取消、划拨完成时已过期沿用原归还流程。
 - 关场冻结后仅归还未占用部分。余量不明时管理端提示暂停归还，恢复原 Redis 数据后后台约 30 秒起重试。不要手工重置库存。
 - Hash 的 buyer:{userId} 保存 PENDING、编号和毫秒时间，不随展示过期。pending 有序集合按抢购时间索引，默认每 15 秒分批扫描补漏，已有索引不改分数。待建单记录保留至后续处理，禁止按超时或索引缺失释放。Redis 数据丢失后的跨系统核对不在本步范围。
+
+## 第 5 步 · RabbitMQ 自动建单（以本节为准）
+
+POST /api/mall/seckill/activities/{activityId}/products/{productId}/purchase 空请求体，买家会话和 CSRF。采用本人默认地址快照。409 DEFAULT_ADDRESS_REQUIRED 引导设置后重新点击。已有凭证不要求重新设置地址。
+
+同路径 GET 查询本人结果。保留 progressPercent、soldOut。PENDING 等待建单，CREATED 携带 orderNo，FAILED 已确认失败，NONE 无记录。超时先 GET，勿重复 POST。仅 CREATED 跳转订单详情。
+
+    {"success":true,"code":"OK","message":"success","data":{"status":"CREATED","recordId":"示例凭证","orderNo":"JM-示例订单","progressPercent":50,"soldOut":false}}
+
+订单详情增加 seckill 布尔值。秒杀订单首次发起支付前可 PUT /api/mall/orders/{orderNo}/address，带会话和 CSRF，JSON 为 {"addressId":123}。200 后重新查详情。404 表示订单或地址不存在或非本人，409 ORDER_STATE_CONFLICT 表示不可修改。付款走原订单流程。
+
+### 第 5 步本地启动
+
+1. 已有库只执行 businessBackend/database/add-seckill-order.sql，空库用 schema.sql。两个服务连接同一个 Ecommerce 库，保留原 Redis 卷。
+2. 在终端和 IDEA 两个服务的环境变量中设置同一个 MALL_RABBIT_PASSWORD，默认用户 mall。在 businessBackend 执行 `docker compose -p jianshan-rabbit -f seckill-service/rabbit-compose.yml up -d`。AMQP 127.0.0.1:5686，管理端 http://127.0.0.1:15686。已有实例可配置 MALL_RABBIT_HOST、MALL_RABBIT_PORT、MALL_RABBIT_USER 和密码。
+3. 重载 Maven，先启动或重启 trade-service，再启动或重启 seckill-service。其他服务沿用现有配置，勿混跑旧版关场任务。使用有默认地址的买家参与新场次。
+4. 队列 jianshan.seckill.create.v1 只传凭证号。预扣时同一 Hash 写入地址和商品快照。后台将快照存入 seckill_order，按原号投递。领取后约 10 秒复查，确认投递后同一轮 2 分钟内不重复发送。消费者默认并发 2、预取 4，按记录加锁，扣活动配额、创建订单与写关联同事务提交后 ACK。支付期限从建单起按活动分钟数计算。
+5. 消费异常三次进入 REVIEW，买家仍显示等待，保留占用。人工按 record_id 和对应 JM-去掉连字符的凭证号核查。确认无订单且故障解除后，仅将该 REVIEW 记录恢复 PENDING、attempts 清零，由原索引补投。禁止直接释放不确定库存。第 4 步无快照的历史凭证保持待核查，不自动建单。
+6. 关场只退 Redis 余量，MySQL 留足未消费凭证。取消、超时安全关单和需要回补的退款按原划拨号归还普通库存，不重新开放抢购名额。release_state 依次 REQUESTED、QUEUED、DONE。

@@ -96,6 +96,16 @@ public class OrderService {
         return describe(find(user, number), true, false);
     }
 
+    public void changeAddress(String user,String number,Long addressId,HttpServletRequest request) {
+        if (addressId==null || addressId<1) throw TradeException.invalid("地址编号无效");
+        find(user,number);
+        var address=upstream.address(request,user,addressId);
+        if (address==null || address.id()!=addressId)
+            throw new TradeException(HttpStatus.NOT_FOUND,"ADDRESS_NOT_FOUND","收货地址不存在");
+        if (orders.changeAddress(number,user,address)!=1)
+            throw new TradeException(HttpStatus.CONFLICT,"ORDER_STATE_CONFLICT","仅限秒杀订单首次支付前更换地址");
+    }
+
     public View adminDetail(String number) {
         return describe(find(null, number), true, true);
     }
@@ -113,7 +123,7 @@ public class OrderService {
             admin && ShipmentService.shippable(row) && !row.fulfillmentBlocked(),
             !admin && ShipmentService.confirmable(row),
             !admin && !AfterSalePolicy.options(row, LocalDateTime.now(ZoneOffset.UTC)).isEmpty(),
-            timestamp(row, row.afterSaleDeadlineAt()), "SHIPPED".equals(row.status()) && row.activeAfterSale());
+            timestamp(row, row.afterSaleDeadlineAt()), "SHIPPED".equals(row.status()) && row.activeAfterSale(),"SECKILL".equals(row.source()));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -172,6 +182,13 @@ public class OrderService {
             && (row.paymentStartedAt() == null || orders.releaseAllowed(row.id()));
         if (row.source() == null || (!creating && !closing)) return row;
 
+        if ("SECKILL".equals(row.source())) {
+            if (closing) {
+                orders.requestReturn(row.orderNo());
+                if (orders.returned(row.orderNo())) orders.finishClose(row.orderNo());
+            }
+            return find(null,row.orderNo());
+        }
         List<OrderItem> items = orders.items(row.id());
         List<StockLine> request = items.stream().map(item ->
             new StockLine(item.productId(), item.quantity(), item.unitPrice())).toList();

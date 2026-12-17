@@ -113,7 +113,7 @@ class ReservationStock {
         if tonumber(left)==0 then return {'EMPTY'} end
         local record='PENDING:'..id..':'..now
         local nextLeft=tonumber(left)-1
-        redis.call('HSET',k,'left',nextLeft,field,record)
+        redis.call('HSET',k,'left',nextLeft,field,record,'snapshot:'..id,ARGV[8])
         redis.pcall('ZADD',KEYS[2],'NX',now,k..':'..user..':'..id)
         return {record,tostring(nextLeft),q}
         """;
@@ -122,10 +122,48 @@ class ReservationStock {
         return execute(PURCHASE,List.of(key),user);
     }
 
-    List<String> reserve(String key,String user,int quota,Instant start,Instant end,int limit) {
+    List<String> reserve(String key,String user,int quota,Instant start,Instant end,int limit,String snapshot) {
         return execute(PURCHASE,List.of(key,INDEX),user,Integer.toString(quota),
             Long.toString(start.toEpochMilli()),Long.toString(end.toEpochMilli()),
-            UUID.randomUUID().toString(),Integer.toString(limit),key);
+            UUID.randomUUID().toString(),Integer.toString(limit),key,snapshot);
+    }
+
+    // 领取时只后移可见时间。进程退出或确认丢失后，同一凭证重新可见。
+    List<String> claim() {
+        return execute(COMMON+"""
+            local jobs=redis.call('ZRANGEBYSCORE',KEYS[1],'-inf',now,'LIMIT',0,32)
+            for _,job in ipairs(jobs) do redis.call('ZADD',KEYS[1],now+10000,job) end
+            return jobs
+            """,List.of(INDEX));
+    }
+
+    List<String> snapshot(String key,String user,String id) {
+        return execute("""
+            local a=redis.call('HMGET',KEYS[1],'buyer:'..ARGV[1],'snapshot:'..ARGV[2])
+            if not a[1] or not a[1]:find('PENDING:'..ARGV[2]..':',1,true) then return {} end
+            return {a[2] or ''}
+            """,List.of(key),user,id);
+    }
+
+    boolean confirmed(String key,String id) {
+        return redis.getBucket(key+":confirmed:"+id).isExists();
+    }
+
+    void markConfirmed(String key,String id) {
+        redis.getBucket(key+":confirmed:"+id).set("1",java.time.Duration.ofMinutes(2));
+    }
+
+    void finish(String member,String key,String user,String id,String outcome) {
+        execute("""
+            local field='buyer:'..ARGV[2]
+            local current=redis.call('HGET',KEYS[1],field)
+            if ARGV[4]~='' and current and current:find('PENDING:'..ARGV[3]..':',1,true)==1 then
+                redis.call('HSET',KEYS[1],field,ARGV[4])
+                redis.call('HDEL',KEYS[1],'snapshot:'..ARGV[3])
+            end
+            redis.call('ZREM',KEYS[2],ARGV[1])
+            return {}
+            """,List.of(key,INDEX),member,user,id,outcome);
     }
 
     // 不依赖 ZSet 发现待建单凭证，结束后的场次也参与巡检。NX 保留已有任务的调度时间。
@@ -156,7 +194,7 @@ class ReservationStock {
                     local r=redis.call('HSCAN',k,ARGV[1],'MATCH','buyer:*','COUNT',100)
                     for i=1,#r[2],2 do
                         local id,when=r[2][i+1]:match('^PENDING:([^:]+):(%d+)$')
-                        if id then
+                        if id and redis.call('HEXISTS',k,'snapshot:'..id)==1 then
                             redis.call('ZADD',KEYS[2],'NX',when,k..':'..r[2][i]:sub(7)..':'..id)
                         end
                     end

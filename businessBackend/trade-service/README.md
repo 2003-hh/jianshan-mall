@@ -230,3 +230,7 @@ JSON 成功响应采用 `{success:true,code:"OK",message:"success",data:…}`。
 本章在已有库执行 [add-support-and-refunds.sql](../database/add-support-and-refunds.sql)，然后重启单实例 `trade-service` 和 `api-gateway`。默认 Origin 允许本地商城 5174 和后台 5175，可用 `TRADE_SUPPORT_ALLOWED_ORIGINS` 配置实际前端来源。退款审核默认可入库，资金任务需要在现有支付宝沙箱配置上显式设置 `TRADE_REFUND_ENABLED=true`。退款处理按原支付宝交易和退款号主动查款，不依赖公网回调。
 
 已安装客服和退款模块的库还需执行 [add-expanded-after-sales.sql](../database/add-expanded-after-sales.sql)。每笔新订单保存 `TRADE_AFTER_SALE_WINDOW_SECONDS` 的值（默认 604800），修改配置只影响此后创建的订单。可确认原定收货期限的历史签收单会回填售后截止；已签收且缺原定期限的历史单保持人工核对。有效售后期间暂停系统自动确认收货，驳回后按原期限恢复。
+
+## 秒杀订单
+
+先执行 database/add-seckill-order.sql，再按 [秒杀服务说明](../seckill-service/README.md) 配置 RabbitMQ。订单 source=SECKILL，seckill=true。沿用原订单详情、支付、取消。首次发起支付前可带 MALL_SESSION、CSRF 调用 PUT /api/mall/orders/{orderNo}/address，JSON {"addressId":123}，200 后重查详情。地址须为本人所有，404 表示不存在或无权访问，409 ORDER_STATE_CONFLICT 表示不可修改。

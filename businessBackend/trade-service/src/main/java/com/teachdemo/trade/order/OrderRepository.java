@@ -10,6 +10,15 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface OrderRepository {
+    record Ticket(String id,long activity,long product,String user,String snapshot,String status) {}
+    Ticket lockTicket(String id);
+    int consumeQuota(Ticket ticket);
+    void created(String id,String number);
+    void failed(String id);
+    void retryTicket(String id);
+    int changeAddress(String number,String user,com.teachdemo.trade.cart.TradeData.Address address);
+    void requestReturn(String number);
+    boolean returned(String number);
     OrderRow byNumber(@Param("orderNo") String orderNo);
     OrderRow lockByNumber(@Param("orderNo") String orderNo);
     int startPayment(@Param("id") long id);
