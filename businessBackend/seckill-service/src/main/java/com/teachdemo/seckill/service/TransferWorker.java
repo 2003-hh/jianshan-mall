@@ -46,7 +46,9 @@ public class TransferWorker {
     @Scheduled(fixedDelayString="${seckill.retry-ms:5000}")
     public void recover() {
         db.startDue();
-        for (long id : db.expired()) {
+        var closing=new java.util.ArrayList<>(db.expired());
+        closing.addAll(db.unsettled(ActivityStore.UNSETTLED));
+        for (long id : closing) {
             try { store.expire(id); }
             catch (RuntimeException ex) { LOG.warn("活动 {} 到期处理失败",id,ex); }
         }

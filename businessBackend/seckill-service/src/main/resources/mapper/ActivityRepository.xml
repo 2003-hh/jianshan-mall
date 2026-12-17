@@ -57,8 +57,8 @@
     UPDATE seckill_activity_item SET available_stock=total_stock,version=version+1 WHERE activity_id=#{id}
   </update>
   <update id="moveToPending">
-    UPDATE seckill_activity_item SET pending_return_stock=pending_return_stock+available_stock,
-      available_stock=0,version=version+1 WHERE activity_id=#{id} AND available_stock>0
+    UPDATE seckill_activity_item SET pending_return_stock=pending_return_stock+#{quantity},
+      available_stock=0,version=version+1 WHERE activity_id=#{id} AND product_id=#{productId} AND available_stock>=#{quantity}
   </update>
   <update id="returned">
     UPDATE seckill_activity_item SET pending_return_stock=pending_return_stock-#{quantity},
@@ -93,6 +93,10 @@
     SELECT id FROM seckill_activity WHERE status IN ('SCHEDULED','ONGOING') AND end_time&lt;=UTC_TIMESTAMP(6)
     ORDER BY end_time,id LIMIT 30
   </select>
+  <select id="unsettled" resultType="long">
+    SELECT id FROM seckill_activity WHERE status='ENDED' AND failure_reason=#{reason}
+      AND updated_at &lt; UTC_TIMESTAMP(6) - INTERVAL 30 SECOND ORDER BY updated_at,id LIMIT 10
+  </select>
   <update id="startDue">
     UPDATE seckill_activity SET status='ONGOING',updated_at=UTC_TIMESTAMP(6)
     WHERE status='SCHEDULED' AND start_time&lt;=UTC_TIMESTAMP(6) AND end_time>UTC_TIMESTAMP(6) ORDER BY start_time,id LIMIT 30
@@ -108,6 +112,6 @@
       AND t.direction='ALLOCATE' AND t.status='SUCCESS'
     LEFT JOIN seckill_activity_item i ON i.activity_id=a.id AND i.product_id=#{productId}
     LEFT JOIN product p ON p.id=i.product_id
-    WHERE a.id=#{activityId}
+    WHERE a.id=#{activityId} FOR SHARE OF a
   </select>
 </mapper>

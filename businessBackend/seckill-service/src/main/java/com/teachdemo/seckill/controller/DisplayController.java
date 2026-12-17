@@ -27,13 +27,16 @@ class DisplayController {
         this.token = token;
     }
 
-    record PurchaseResult(String status) {}
+    @GetMapping(ROOT+"/{activityId}/products/{productId}/purchase")
+    ApiResponse<PurchaseEligibility.Result> result(@AuthenticationPrincipal String user,
+            @PathVariable long activityId,@PathVariable long productId) {
+        return ApiResponse.ok(eligibility.query(user,activityId,productId));
+    }
 
     @PostMapping(ROOT+"/{activityId}/products/{productId}/purchase")
-    ApiResponse<PurchaseResult> purchase(@AuthenticationPrincipal String user, @PathVariable long activityId,
+    ApiResponse<PurchaseEligibility.Result> purchase(@AuthenticationPrincipal String user, @PathVariable long activityId,
                                          @PathVariable long productId) {
-        eligibility.check(user,activityId,productId);
-        return new ApiResponse<>(true,"OK","资格校验通过，尚未扣库存或生成订单",new PurchaseResult("ELIGIBLE"));
+        return new ApiResponse<>(true,"OK","已抢到，等待生成订单",eligibility.purchase(user,activityId,productId));
     }
 
     @GetMapping(ROOT)
