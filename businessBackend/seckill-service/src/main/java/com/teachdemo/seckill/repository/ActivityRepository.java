@@ -27,7 +27,8 @@ public interface ActivityRepository {
     boolean overlaps(@Param("row") Activity row);
     void state(long id, Status status, String allocation, String reason);
     void activate(long id);
-    void moveToPending(long id);
+    int moveToPending(long id,long productId,int quantity);
+    List<Long> unsettled(String reason);
     int returned(long id, long productId, int quantity);
     void enqueue(String no, String original, long id, String direction, String snapshot);
     Task task(String no);

@@ -33,30 +33,61 @@ public class PurchaseEligibility {
 
     private final ActivityRepository activities;
     private final RedissonClient redis;
+    private final ReservationStock stock;
     private final int capacity;
     private final double rate;
 
-    PurchaseEligibility(ActivityRepository activities, RedissonClient redis,
+    PurchaseEligibility(ActivityRepository activities, RedissonClient redis, ReservationStock stock,
                         @Value("${seckill.user-limit.capacity}") int capacity,
                         @Value("${seckill.user-limit.rate}") double rate) {
         if (capacity < 1 || !Double.isFinite(rate) || rate <= 0) throw new IllegalArgumentException("Invalid account limit");
         this.activities = activities;
         this.redis = redis;
+        this.stock = stock;
         this.capacity = capacity;
         this.rate = rate;
     }
 
-    public void check(String user, long activityId, long productId) {
+    public record Result(String status,String recordId,Integer progressPercent,boolean soldOut) {}
+
+    private Result result(List<String> values) {
+        String value=values.get(0);
+        switch (value) {
+            case "EMPTY" -> throw denied("SOLD_OUT","商品已抢光");
+            case "ENDED" -> throw denied("ACTIVITY_ENDED","活动已结束");
+            case "EARLY" -> throw denied("ACTIVITY_NOT_STARTED","活动尚未开始");
+            case "UNKNOWN" -> throw unavailable();
+        }
+        Integer progress=null;
+        if (values.size()==3 && values.get(1).matches("[0-9]{1,10}") && values.get(2).matches("[0-9]{1,10}")) {
+            long left=Long.parseLong(values.get(1)), total=Long.parseLong(values.get(2));
+            if (total>0 && left<=total) progress=(int)(100*(total-left)/total);
+        }
+        if ("NONE".equals(value)) return new Result("NONE",null,progress,Integer.valueOf(100).equals(progress));
+        String[] parts=value.split(":");
+        if (parts.length!=3 || !"PENDING".equals(parts[0])) throw unavailable();
+        return new Result("PENDING",parts[1],progress,Integer.valueOf(100).equals(progress));
+    }
+
+    public Result query(String user,long activityId,long productId) {
         try {
-            // 依次短路：账号额度、发布与时间、场次商品、个人限购、可售库存。
+            return result(stock.lookup(ReservationStock.key(activityId,productId),user));
+        } catch (RedisException ex) { throw unavailable(); }
+    }
+
+    // 活动共享锁允许不同买家并行，关场排他锁必须等已进入的请求完成。
+    @org.springframework.transaction.annotation.Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public Result purchase(String user,long activityId,long productId) {
+        try {
             takeQuota(user);
-            var row = activities.eligibility(activityId,productId);
+            var row=activities.eligibility(activityId,productId);
+            var prior=query(user,activityId,productId);
+            if ("PENDING".equals(prior.status())) return prior;
             checkActivity(row);
             checkProduct(row);
-            String pair = activityId + ":" + productId;
-            checkLimit(pair,user);
-            checkStock(pair,row);
-            checkTime(row);
+            if (!row.quota().equals(row.available())) throw unavailable();
+            return result(stock.reserve(ReservationStock.key(activityId,productId),user,row.quota(),
+                row.startTime().toInstant(ZoneOffset.UTC),row.endTime().toInstant(ZoneOffset.UTC),row.purchaseLimit()));
         } catch (RedisException | DataAccessException ex) {
             throw unavailable();
         }
@@ -92,20 +123,6 @@ public class PurchaseEligibility {
         if (row.productId() == null) throw denied("PRODUCT_NOT_IN_ACTIVITY","该商品未参加本场活动");
         if (row.sellable() != 1) throw denied("PRODUCT_UNAVAILABLE","该商品当前不可抢购");
         if (!Integer.valueOf(1).equals(row.purchaseLimit())) throw unavailable();
-    }
-
-    private void checkLimit(String pair, String user) {
-        // 第 4 步将与预扣原子写入同一限购键。本步只读，ELIGIBLE 不消耗限购名额。
-        if (redis.getBucket(DisplayCache.ROOT+"purchase:"+pair+":"+user).isExists())
-            throw denied("ALREADY_PURCHASED","已参与本场该商品抢购，请查看原结果");
-    }
-
-    private void checkStock(String pair, Eligibility row) {
-        String value = redis.<String>getBucket(DisplayCache.ROOT+"stock:"+pair).get();
-        if (value == null || !value.matches("[0-9]{1,10}")) throw unavailable();
-        long left = Long.parseLong(value);
-        if (left > row.quota() || left > row.available()) throw unavailable();
-        if (left == 0) throw denied("SOLD_OUT","商品已抢光");
     }
 
     private static ActivityException denied(String code,String reason) {

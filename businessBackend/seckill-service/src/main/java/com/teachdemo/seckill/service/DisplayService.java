@@ -8,7 +8,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import org.redisson.api.RedissonClient;
-import org.redisson.api.RScript;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,16 +23,18 @@ public class DisplayService {
     private final DisplaySource source;
     private final DisplayRepository db;
     private final RedissonClient redis;
+    private final ReservationStock stock;
     private final Duration ahead;
     private final Set<Long> invalidations = ConcurrentHashMap.newKeySet();
     private long cursor;
 
-    DisplayService(DisplayCache cache, DisplaySource source, DisplayRepository db, RedissonClient redis,
+    DisplayService(DisplayCache cache, DisplaySource source, DisplayRepository db, RedissonClient redis, ReservationStock stock,
                    @Value("${seckill.display.warm-minutes}") int minutes) {
         this.cache = cache;
         this.source = source;
         this.db = db;
         this.redis = redis;
+        this.stock = stock;
         ahead = Duration.ofMinutes(Math.max(1,minutes));
     }
 
@@ -68,9 +70,9 @@ public class DisplayService {
         var info = shared ? cache.load(versions,Info.class,source::details) : source.details(ids);
         var keys = new ArrayList<String>();
         for (var state : states.values()) {
-            if (active(state)) for (var b : state.balances()) keys.add(stockKey(b));
+            if (active(state) || "ENDED".equals(state.status())) for (var b : state.balances()) keys.add(stockKey(b));
         }
-        var balances = shared ? cache.get(keys) : Map.<String,String>of();
+        var balances = shared ? stock.balances(keys) : Map.<String,String>of();
         var now = Instant.now();
         List<Scene> scenes = new ArrayList<>();
         for (long id : ids) {
@@ -107,12 +109,12 @@ public class DisplayService {
     }
 
     private static String stockKey(Balance b) {
-        return DisplayCache.ROOT+"stock:"+b.id()+":"+b.productId();
+        return ReservationStock.key(b.id(),b.productId());
     }
 
     static Integer remaining(Balance b, String status, String cached) {
         // 归还只是未使用配额换了存放位置。不能按可售量归零推断全部抢完。
-        if ("ENDED".equals(status)) return b.available()+b.pending()+b.returned();
+        if ("ENDED".equals(status) && b.available()==0) return b.pending()+b.returned();
         if (cached == null) return "SCHEDULED".equals(status) ? b.available() : null;
         try {
             int value = Integer.parseInt(cached);
@@ -171,15 +173,6 @@ public class DisplayService {
         }, () -> false);
     }
 
-    private static final String INIT_STOCK = """
-        local now = redis.call('TIME')
-        if now[1] * 1000 + math.floor(now[2] / 1000) >= tonumber(ARGV[1]) then return 0 end
-        for i,key in ipairs(KEYS) do
-            redis.call('SET',key,ARGV[i+2],'NX','PXAT',ARGV[2])
-        end
-        return 1
-        """;
-
     private void warm(List<Long> ids, boolean firstPublication) {
         var versions = cache.revisions(ids);
         var states = cache.load(versions,State.class,source::states);
@@ -194,15 +187,12 @@ public class DisplayService {
             if (!firstPublication && !now.isBefore(header.start())) continue;
             // Redis 执行时再判一次截止点，防止慢查询或网络排队让预热跨过开售时刻。
             // 只有划拨刚确认且立即开售的场次拥有一次初始化机会，后台扫描永远不能补建已开售库存。
-            var keys = new ArrayList<Object>();
-            var args = new ArrayList<String>();
-            args.add(Long.toString((firstPublication ? header.end() : header.start()).toEpochMilli()));
-            args.add(Long.toString(header.end().plus(Duration.ofDays(1)).toEpochMilli()));
+            var quotas=new LinkedHashMap<String,Integer>();
             for (var b : state.balances()) {
-                keys.add(stockKey(b));
-                args.add(Integer.toString(b.available()));
+                if (b.available()==b.quota()) quotas.put(stockKey(b),b.quota());
             }
-            redis.getScript().eval(RScript.Mode.READ_WRITE, INIT_STOCK, RScript.ReturnType.INTEGER, keys, args.toArray());
+            if (!quotas.isEmpty()) stock.initializeOrClose(quotas,header.start(),header.end(),
+                firstPublication ? header.end() : header.start());
         }
     }
 }

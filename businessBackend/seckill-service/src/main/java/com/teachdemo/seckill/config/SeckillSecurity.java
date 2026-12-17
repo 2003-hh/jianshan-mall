@@ -29,7 +29,7 @@ class SeckillSecurity {
     SecurityFilterChain security(HttpSecurity http, InternalClient upstream, ObjectMapper json) throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
         var admin = paths.matcher("/api/admin/seckill/**");
-        var purchase = paths.matcher(org.springframework.http.HttpMethod.POST,
+        var purchase = paths.matcher(
             "/api/mall/seckill/activities/{activityId}/products/{productId}/purchase");
         http.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .requestCache(cache -> cache.disable()).formLogin(form -> form.disable()).httpBasic(basic -> basic.disable())

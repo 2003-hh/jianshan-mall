@@ -23,10 +23,13 @@ import static com.teachdemo.seckill.service.ActivityException.*;
 public class ActivityStore {
     private final ActivityRepository db;
     private final ObjectMapper json;
+    private final ReservationStock stock;
+    static final String UNSETTLED="库存余量待核实，暂停归还";
 
     private final ApplicationEventPublisher events;
 
-    public ActivityStore(ActivityRepository db, ObjectMapper json, ApplicationEventPublisher events) {
+    public ActivityStore(ActivityRepository db, ObjectMapper json, ApplicationEventPublisher events, ReservationStock stock) {
+        this.stock = stock;
         this.events = events;
         this.db = db;
         this.json = json;
@@ -50,12 +53,30 @@ public class ActivityStore {
     private View view(Activity row, LocalDateTime clock) {
         var items = db.items(row.id());
         var status = phase(row, clock);
-        if (status == ENDED && row.status() != ENDED) {
-            items = items.stream().map(i -> new Item(i.productId(), i.productName(), i.seckillPrice(),
-                i.totalStock(), 0, i.pendingReturnStock() + i.availableStock(), i.returnedStock(), 1)).toList();
+        String reason=row.failureReason();
+        if (status==ONGOING || status==ENDED && (row.status()!=ENDED || UNSETTLED.equals(reason))) {
+            var keys=items.stream().map(i -> ReservationStock.key(row.id(),i.productId())).toList();
+            Map<String,String> balances;
+            try { balances=stock.balances(keys); }
+            catch (org.redisson.client.RedisException ex) { balances=Map.of(); }
+            var live=new ArrayList<Item>();
+            for (var item:items) {
+                String value=balances.get(ReservationStock.key(row.id(),item.productId()));
+                int left=0;
+                try {
+                    int n=Integer.parseInt(value);
+                    if (n<0 || n>item.totalStock()) throw new NumberFormatException();
+                    if (status==ONGOING) left=n;
+                } catch (NumberFormatException ex) {
+                    if (reason==null) reason="库存余量待核实";
+                }
+                live.add(new Item(item.productId(),item.productName(),item.seckillPrice(),item.totalStock(),
+                    left,item.pendingReturnStock(),item.returnedStock(),item.limitPerUser()));
+            }
+            items=live;
         }
         return new View(row.id(), row.name(), row.description(), row.startTime().toInstant(ZoneOffset.UTC),
-            row.endTime().toInstant(ZoneOffset.UTC), row.paymentTimeoutMinutes(), status, row.failureReason(), items);
+            row.endTime().toInstant(ZoneOffset.UTC), row.paymentTimeoutMinutes(), status, reason, items);
     }
 
     @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
@@ -153,17 +174,39 @@ public class ActivityStore {
 
     public void expire(long id) {
         var row = load(id,true);
-        if (row.status() != ENDED && phase(row,now()) == ENDED) close(row,ENDED);
+        if (row.status()==ENDED ? UNSETTLED.equals(row.failureReason()) : phase(row,now())==ENDED)
+            close(row,ENDED);
     }
 
     private String close(Activity row, Status target) {
+        var items=db.items(row.id());
+        List<String> frozen=null;
+        // 开售前取消和划拨确认时已过期都没有放行过买家。其余场次必须先冻结 Redis。
+        if (target==ENDED && row.status()!=PUBLISHING) {
+            var quotas=new LinkedHashMap<String,Integer>();
+            for (var item:items) quotas.put(ReservationStock.key(row.id(),item.productId()),item.totalStock());
+            try {
+                frozen=stock.initializeOrClose(quotas,row.startTime().toInstant(ZoneOffset.UTC),
+                    row.endTime().toInstant(ZoneOffset.UTC),null);
+            } catch (org.redisson.client.RedisException ex) {
+                frozen=List.of();
+            }
+            if (frozen.size()!=items.size()) {
+                db.state(row.id(),target,row.allocationNo(),UNSETTLED);
+                if (row.status()!=ENDED) events.publishEvent(new Changed(row.id(),false,false));
+                return null;
+            }
+        }
         db.state(row.id(),target,row.allocationNo(),null);
         events.publishEvent(new Changed(row.id(),false,false));
-        // 只拿可售余量生成归还清单，不能把已占用或已售出部分按总配额加回。
-        var lines = db.items(row.id()).stream().filter(i -> i.availableStock()>0)
-            .map(i -> new Line(i.productId(),i.availableStock(),i.seckillPrice())).toList();
+        var lines=new ArrayList<Line>();
+        for(int i=0;i<items.size();i++) {
+            var item=items.get(i);
+            int left=frozen==null ? item.availableStock() : Integer.parseInt(frozen.get(i));
+            if (db.moveToPending(row.id(),item.productId(),left)!=1) throw conflict();
+            if (left>0) lines.add(new Line(item.productId(),left,item.seckillPrice()));
+        }
         if (lines.isEmpty()) return null;
-        db.moveToPending(row.id());
         return enqueue(row.id(),new Batch("RETURN",row.allocationNo(),lines));
     }
 
