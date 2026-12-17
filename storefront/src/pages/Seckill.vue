@@ -29,6 +29,14 @@ const money = value => value == null ? '—' : '¥' + Number(value).toFixed(2)
 const known = item => Number.isInteger(item.progressPercent) && item.progressPercent >= 0 && item.progressPercent <= 100
 const store = useStore()
 const results = ref(new Map())
+const orders = ref(new Map())
+const polls = new Map()
+function clearPolls() {
+  polls.forEach(timer => clearTimeout(timer))
+  polls.clear()
+  orders.value.clear()
+  context++
+}
 let context = 0
 const feedback = ref('')
 let noticeTimer
@@ -83,16 +91,17 @@ function restore() {
   }
 }
 watch([id, page, () => store.user?.userId], () => {
-  context++
+  clearPolls()
   results.value.clear()
   feedback.value = ''
 }, { flush: 'sync' })
 watch([sessions, () => store.user?.userId], restore)
 
-async function purchase(row, item, query = false) {
+async function purchase(row, item, query = false, remaining = 6) {
   const key = keyOf(row,item)
   const state = results.value.get(key)
-  if (state && state !== 'unknown') return
+  if (state && !(query && ['unknown','reserved','waiting'].includes(state))) return
+  if (polls.has(key)) return
   if (!query && (state || loading.value || !available(row, item, performance.now() + offset))) return
   const source = route.fullPath
   const prompt = (expired = false) => requestLogin({
@@ -102,7 +111,7 @@ async function purchase(row, item, query = false) {
   if (!store.user) return prompt()
   const generation = context
   const path = '/seckill/activities/' + row.id + '/products/' + item.productId + '/purchase'
-  results.value.set(key, query ? 'checking' : 'sending')
+  if (state !== 'reserved') results.value.set(key, query ? 'checking' : 'sending')
   if (!query) remember(key,true)
   let timer
   try {
@@ -117,8 +126,22 @@ async function purchase(row, item, query = false) {
       notify('暂未查到抢购记录')
       return
     }
-    if (data?.status !== 'PENDING' || !data.recordId) throw new Error('unknown')
-    results.value.set(key,'reserved')
+    if (data?.status === 'CREATED' && data.orderNo) {
+      orders.value.set(key, data.orderNo)
+      results.value.set(key,'created')
+    } else if (data?.status === 'FAILED') {
+      results.value.set(key,'failed')
+    } else if (data?.status === 'PENDING') {
+      results.value.set(key, remaining ? 'reserved' : 'waiting')
+      if (remaining) {
+        polls.set(key, setTimeout(() => {
+          polls.delete(key)
+          if (generation !== context) return
+          if (document.hidden) results.value.set(key, 'waiting')
+          else void purchase(row,item,true,remaining - 1)
+        }, 2500))
+      }
+    } else throw new Error('unknown')
     remember(key,true)
     const product = sessions.value.find(r => r.id === row.id)?.items.find(i => i.productId === item.productId)
     if (product && known(data)) {
@@ -128,6 +151,12 @@ async function purchase(row, item, query = false) {
   } catch (e) {
     if (e.status === 401 && !store.user && route.fullPath === source && !controller.signal.aborted) return prompt(true)
     if (generation !== context) return
+    if (e.code === 'DEFAULT_ADDRESS_REQUIRED') {
+      remember(key,false)
+      results.value.set(key,'address')
+      notify('请先设置默认收货地址')
+      return
+    }
     if (!query && (!e.status || e.status >= 500 || e.code === 'ALREADY_PURCHASED')) {
       results.value.set(key,'unknown')
       return purchase(row,item,true)
@@ -209,7 +238,7 @@ onMounted(() => {
   window.addEventListener('focus',resume)
 })
 onUnmounted(() => {
-  context++
+  clearPolls()
   clearTimeout(noticeTimer)
   clearInterval(clock)
   clearTimeout(resumeTimer)
@@ -229,7 +258,7 @@ onUnmounted(() => {
   <p v-if="error" class="panel" role="alert">{{ error }}</p>
   <p v-else-if="!sessions.length" class="panel" role="status">{{ loading ? '正在读取活动…' : '暂无秒杀活动，稍后再来看看。' }}</p>
   <template v-else>
-
+    <p class="intro">抢购使用默认收货地址，付款前可在订单详情更换。</p>
     <section v-for="row in sessions" :key="row.id" class="session">
       <header>
         <div>
@@ -256,7 +285,11 @@ onUnmounted(() => {
               <span>{{ known(item) ? '已抢 ' + item.progressPercent + '%' : '库存更新中' }}</span>
             </div>
             <progress v-if="known(item)" max="100" :value="item.progressPercent" aria-label="已抢比例"></progress>
-            <button v-if="results.get(keyOf(row,item)) === 'reserved'" class="btn enter-sale reserved" disabled>已抢到，等待生成订单</button>
+            <RouterLink v-if="orders.has(keyOf(row,item))" class="btn enter-sale" :to="{name:'order',params:{id:orders.get(keyOf(row,item))}}">查看订单</RouterLink>
+            <RouterLink v-else-if="results.get(keyOf(row,item)) === 'address'" class="btn enter-sale" :to="{path:'/addresses',query:{next:route.fullPath}}">设置默认地址</RouterLink>
+            <span v-else-if="results.get(keyOf(row,item)) === 'failed'" class="unavailable">未能生成订单</span>
+            <button v-else-if="results.get(keyOf(row,item)) === 'waiting'" class="btn enter-sale reserved" @click="purchase(row,item,true)">等待生成订单 · 刷新</button>
+            <button v-else-if="results.get(keyOf(row,item)) === 'reserved'" class="btn enter-sale reserved" disabled>已抢到，等待生成订单</button>
             <button v-else-if="results.get(keyOf(row,item)) === 'unknown'" class="btn enter-sale" @click="purchase(row,item,true)">查询抢购结果</button>
             <button v-else-if="results.has(keyOf(row,item))" class="btn enter-sale" disabled>
               {{ results.get(keyOf(row,item)) === 'sending' ? '提交中…' : '查询中…' }}
@@ -286,7 +319,7 @@ onUnmounted(() => {
 header > div { min-width:0; flex:1 1 310px }
 .enter-sale,.unavailable { width:100%; margin-top:auto; min-height:46px; display:grid; place-items:center }
 .unavailable { background:var(--tint); color:var(--sub) }
-.description { color:var(--sub); margin:0 0 18px }
+.intro,.description { color:var(--sub); margin:0 0 18px }
 .session { margin-bottom:40px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
 .session header { padding:24px 28px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; background:var(--ink); color:var(--paper) }
 header h2 { margin:6px 0 10px }

@@ -151,6 +151,11 @@ async function signOut() {
   }
 }
 
+const saleReturn = computed(() => {
+  const next = returnTarget(router, route.query.next, true)
+  return next && router.resolve(next).name === 'seckill' ? next : null
+})
+const addressList = computed(() => saleReturn.value ? { path:'/addresses', query:{ next:saleReturn.value } } : '/addresses')
 const checkoutReturn = computed(() => {
   const target = returnTarget(router, route.query.next)
   if (!target) return null
@@ -176,7 +181,7 @@ async function save() {
       body: id ? body : { ...body, primary: form.primary },
     })
     if (route.fullPath === source) {
-      await router.replace(checkout ? { name: 'checkout', query: { ...checkout.query, addressId: address.id } } : '/addresses')
+      await router.replace(checkout ? { name: 'checkout', query: { ...checkout.query, addressId: address.id } } : saleReturn.value && address.primary ? saleReturn.value : addressList.value)
     }
   } catch (failure) {
     if (route.fullPath !== source || failure.name === 'AbortError') return
@@ -194,6 +199,7 @@ async function updateAddress(id, remove) {
   try {
     await store.privateRequest(`/addresses/${id}${remove ? '' : '/default'}`, { method: remove ? 'DELETE' : 'PUT' })
     await loadAddressPage()
+    if (!remove && saleReturn.value && store.addresses.some(a => a.primary)) await router.replace(saleReturn.value)
   } catch (failure) {
     if (failure.name === 'AbortError') return
     if (failure.status === 404) await loadAddressPage()
@@ -316,9 +322,10 @@ async function updateAddress(id, remove) {
       <div v-else-if="route.name === 'addresses'" class="stack">
         <div class="between">
           <h3>常用地址</h3>
-          <RouterLink class="btn" to="/addresses/edit">＋ 新增收货地址</RouterLink>
+          <RouterLink class="btn" :to="{path:'/addresses/edit',query:saleReturn ? {next:saleReturn} : {}}">＋ 新增收货地址</RouterLink>
         </div>
         <p v-if="error.text" role="alert">{{ error.text }}</p>
+        <RouterLink v-if="saleReturn" :to="saleReturn">← 返回秒杀活动</RouterLink>
         <div v-if="!store.addresses.length" class="panel">还没有收货地址。</div>
         <section v-for="item in store.addresses" :key="item.id" class="panel address-card between">
           <div>
@@ -380,7 +387,7 @@ async function updateAddress(id, remove) {
         <div class="actions">
           <button class="btn" :disabled="busy">保存地址</button>
           <RouterLink
-            :to="checkoutReturn?.fullPath || '/addresses'"
+            :to="checkoutReturn?.fullPath || addressList"
             class="btn outline"
           >
             取消
