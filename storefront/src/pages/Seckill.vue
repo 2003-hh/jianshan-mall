@@ -28,7 +28,8 @@ const time = value => format.format(new Date(value))
 const money = value => value == null ? '—' : '¥' + Number(value).toFixed(2)
 const known = item => Number.isInteger(item.progressPercent) && item.progressPercent >= 0 && item.progressPercent <= 100
 const store = useStore()
-const pending = ref('')
+const results = ref(new Map())
+let context = 0
 const feedback = ref('')
 let noticeTimer
 const retry = '暂时无法参与，请稍后再试'
@@ -58,32 +59,88 @@ function available(row, item, time = now.value) {
     && known(item) && item.soldOut === false
 }
 
-watch([id, page, () => store.user?.userId], () => { feedback.value = '' })
+// 本机只记录需要回查的场次和商品，不保存凭证或推断抢购结果。
+function marker(key) {
+  return 'jianshan:seckill:' + encodeURIComponent(store.user.userId) + ':' + key
+}
+function remembered(key) {
+  try { return localStorage.getItem(marker(key)) === '1' }
+  catch { return false }
+}
+function remember(key, keep) {
+  try {
+    if (keep) localStorage.setItem(marker(key), '1')
+    else localStorage.removeItem(marker(key))
+  } catch { /* 禁用存储时仍可手动查询 */ }
+}
+function restore() {
+  if (!store.user?.userId) return
+  for (const row of sessions.value) {
+    for (const item of row.items) {
+      const key = keyOf(row,item)
+      if (!results.value.has(key) && remembered(key)) void purchase(row,item,true)
+    }
+  }
+}
+watch([id, page, () => store.user?.userId], () => {
+  context++
+  results.value.clear()
+  feedback.value = ''
+}, { flush: 'sync' })
+watch([sessions, () => store.user?.userId], restore)
 
-async function purchase(row, item) {
-  if (pending.value || loading.value || !available(row, item, performance.now() + offset)) return
+async function purchase(row, item, query = false) {
+  const key = keyOf(row,item)
+  const state = results.value.get(key)
+  if (state && state !== 'unknown') return
+  if (!query && (state || loading.value || !available(row, item, performance.now() + offset))) return
   const source = route.fullPath
   const prompt = (expired = false) => requestLogin({
-    source, next: source, title: expired ? '登录已失效，请重新登录' : '登录后参与秒杀', detail: item.productName + ' · 登录后请再次点击立即抢购',
+    source, next: source, title: expired ? '登录已失效，请重新登录' : '登录后参与秒杀',
+    detail: item.productName + ' · 登录后请返回查看',
   })
   if (!store.user) return prompt()
-  const userId = store.user.userId
-  const key = keyOf(row, item)
-  pending.value = key
-  feedback.value = ''
-  const current = () => !controller.signal.aborted && route.fullPath === source
+  const generation = context
+  const path = '/seckill/activities/' + row.id + '/products/' + item.productId + '/purchase'
+  results.value.set(key, query ? 'checking' : 'sending')
+  if (!query) remember(key,true)
+  let timer
   try {
-    const data = await store.privateRequest('/seckill/activities/' + row.id + '/products/' + item.productId + '/purchase', { method: 'POST' })
-    if (!current() || store.user?.userId !== userId) return
-    notify(data?.status === 'ELIGIBLE' ? '你符合参与条件' : retry)
+    const data = await Promise.race([
+      store.privateRequest(path, { method: query ? 'GET' : 'POST' }),
+      new Promise((_,reject) => { timer = setTimeout(() => reject(new Error('timeout')), 10000) }),
+    ])
+    if (generation !== context) return
+    if (query && data?.status === 'NONE') {
+      results.value.delete(key)
+      remember(key,false)
+      notify('暂未查到抢购记录')
+      return
+    }
+    if (data?.status !== 'PENDING' || !data.recordId) throw new Error('unknown')
+    results.value.set(key,'reserved')
+    remember(key,true)
+    const product = sessions.value.find(r => r.id === row.id)?.items.find(i => i.productId === item.productId)
+    if (product && known(data)) {
+      product.progressPercent = data.progressPercent
+      product.soldOut = data.soldOut
+    }
   } catch (e) {
-    if (!current() || e.name === 'AbortError') return
-    if (e.status === 401 || !store.user) return prompt(true)
-    if (store.user.userId !== userId) return
+    if (e.status === 401 && !store.user && route.fullPath === source && !controller.signal.aborted) return prompt(true)
+    if (generation !== context) return
+    if (!query && (!e.status || e.status >= 500 || e.code === 'ALREADY_PURCHASED')) {
+      results.value.set(key,'unknown')
+      return purchase(row,item,true)
+    }
+    if (query) results.value.set(key,'unknown')
+    else {
+      results.value.delete(key)
+      remember(key,false)
+    }
     notify(messages.get(e.code) || retry)
-    if (e.status === 409 && messages.has(e.code) && e.code !== 'ALREADY_PURCHASED') void load()
+    if (e.status === 409 && !query) void load()
   } finally {
-    pending.value = ''
+    clearTimeout(timer)
   }
 }
 
@@ -152,6 +209,7 @@ onMounted(() => {
   window.addEventListener('focus',resume)
 })
 onUnmounted(() => {
+  context++
   clearTimeout(noticeTimer)
   clearInterval(clock)
   clearTimeout(resumeTimer)
@@ -198,11 +256,15 @@ onUnmounted(() => {
               <span>{{ known(item) ? '已抢 ' + item.progressPercent + '%' : '库存更新中' }}</span>
             </div>
             <progress v-if="known(item)" max="100" :value="item.progressPercent" aria-label="已抢比例"></progress>
-            <button v-if="available(row,item)" class="btn enter-sale"
-              :disabled="!!pending || loading || store.sessionState === 'unknown'" @click="purchase(row,item)">
-              {{ pending === keyOf(row,item) ? '提交中…' : '立即抢购' }}
+            <button v-if="results.get(keyOf(row,item)) === 'reserved'" class="btn enter-sale reserved" disabled>已抢到，等待生成订单</button>
+            <button v-else-if="results.get(keyOf(row,item)) === 'unknown'" class="btn enter-sale" @click="purchase(row,item,true)">查询抢购结果</button>
+            <button v-else-if="results.has(keyOf(row,item))" class="btn enter-sale" disabled>
+              {{ results.get(keyOf(row,item)) === 'sending' ? '提交中…' : '查询中…' }}
             </button>
+            <button v-else-if="available(row,item)" class="btn enter-sale"
+              :disabled="loading || store.sessionState === 'unknown'" @click="purchase(row,item)">立即抢购</button>
             <span v-else class="unavailable">{{ row.status !== 'ONGOING' ? labels[row.status] : item.soldOut ? '已抢光' : '暂不可抢' }}</span>
+            <button v-if="store.user && !results.has(keyOf(row,item)) && row.status !== 'SCHEDULED'" class="lookup" @click="purchase(row,item,true)">查看我的抢购结果</button>
           </article>
         </div>
       </template>
@@ -216,6 +278,9 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.lookup { background:none; border:0; padding:8px 0 0; font-size:13px; color:var(--sub) }
+.lookup:hover { text-decoration:underline }
+.enter-sale.reserved { white-space:normal; background:var(--tint); color:var(--ink); opacity:1; font-size:14px; padding-inline:4px }
 .sale-toast { position:fixed; z-index:1000; bottom:calc(32px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:max-content; max-width:90vw; background:#17382f; color:white; padding:11px 20px; border-radius:10px; box-shadow:0 5px 22px #12271c26; font-size:15px; text-align:center; pointer-events:none }
 .timer { margin-left:auto; color:#f4dfb3; font-size:20px; font-weight:500 }
 header > div { min-width:0; flex:1 1 310px }
