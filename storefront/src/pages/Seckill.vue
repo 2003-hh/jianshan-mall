@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Breadcrumbs from '../Breadcrumbs.vue'
 import { useStore } from '../store.js'
 import { requestLogin } from '../loginPrompt.js'
+import { subscriptionPath } from '../saleReminders.js'
 import { mall } from '../mallApi.js'
 
 const route = useRoute()
@@ -70,6 +71,57 @@ function notify(message) {
   noticeTimer = setTimeout(() => { feedback.value = '' }, 3200)
 }
 const keyOf = (row, item) => row.id + '/' + item.productId
+const subscriptions = ref(new Set())
+const saving = ref(new Set())
+const reading = ref(false)
+const unavailable = ref(false)
+let subscriptionSeq = 0
+watch([sessions, () => store.user?.userId], async () => {
+  const seq = ++subscriptionSeq
+  subscriptions.value.clear()
+  unavailable.value = reading.value = false
+  if (!store.user || store.user.roleCode === 'ADMIN' || !sessions.value.some(row => row.status === 'SCHEDULED')) return
+  reading.value = true
+  const keys = new Set()
+  try {
+    for (let page = 1; ; page++) {
+      const data = await store.privateRequest('/seckill/subscriptions?page=' + page + '&size=10')
+      if (seq !== subscriptionSeq) return
+      for (const item of data.items) keys.add(item.activityId + '/' + item.productId)
+      if (!data.items.length || page * data.size >= data.total) break
+    }
+    subscriptions.value = keys
+  } catch {
+    if (seq === subscriptionSeq) unavailable.value = true
+  } finally { if (seq === subscriptionSeq) reading.value = false }
+})
+
+async function subscribe(row,item) {
+  const key = keyOf(row,item)
+  if (saving.value.has(key) || reading.value || performance.now() + offset >= boundary(row)) return
+  if (!store.user) {
+    requestLogin({source:route.fullPath,next:route.fullPath,title:'登录后预约提醒',detail:item.productName + ' · 登录后请再次点击预约'})
+    return
+  }
+  if (unavailable.value) return load()
+  const generation = context
+  const cancel = subscriptions.value.has(key)
+  saving.value.add(key)
+  try {
+    const data = await store.privateRequest(subscriptionPath(row.id,item.productId), {method:cancel ? 'DELETE' : 'PUT'})
+    if (generation !== context) return
+    if (data.subscribed) subscriptions.value.add(key)
+    else subscriptions.value.delete(key)
+    notify(data.subscribed ? '预约成功，请留意站内消息' : '已取消预约')
+  } catch (e) {
+    if (generation !== context) return
+    if (e.status === 409) void load()
+    notify(e.status === 409 ? '场次已变化，请查看最新状态' : messages.get(e.code) || '预约操作未完成，请刷新重试')
+  } finally {
+    if (generation === context) saving.value.delete(key)
+  }
+}
+
 function available(row, item, time = now.value) {
   return row.status === 'ONGOING' && time >= Date.parse(row.startTime) && time < Date.parse(row.endTime)
     && known(item) && item.soldOut === false
@@ -105,6 +157,7 @@ function restore() {
 watch([id, page, () => store.user?.userId], () => {
   clearPolls()
   results.value.clear()
+  saving.value.clear()
   feedback.value = ''
 }, { flush: 'sync' })
 watch([sessions, () => store.user?.userId], restore)
@@ -265,7 +318,7 @@ function tick() {
 }
 function resume() {
   clearTimeout(resumeTimer)
-  if (!document.hidden && !loading.value) resumeTimer = setTimeout(() => load(), 200)
+  if (!document.hidden && !loading.value && !saving.value.size) resumeTimer = setTimeout(() => load(), 200)
 }
 watch([id,page], () => { clearTimeout(resumeTimer); void load(true) }, {immediate:true})
 onMounted(() => {
@@ -275,6 +328,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   clearPolls()
+  subscriptionSeq++
   clearTimeout(noticeTimer)
   clearInterval(clock)
   clearTimeout(resumeTimer)
@@ -294,7 +348,7 @@ onUnmounted(() => {
   <p v-if="error" class="panel" role="alert">{{ error }}</p>
   <p v-else-if="!sessions.length" class="panel" role="status">{{ loading ? '正在读取活动…' : '暂无秒杀活动，稍后再来看看。' }}</p>
   <template v-else>
-    <p class="intro">抢购使用默认收货地址，付款前可在订单详情更换。</p>
+    <p class="intro">预约仅提供站内提醒，不锁库存。抢购使用默认收货地址，付款前可更换。</p>
     <section v-for="row in sessions" :key="row.id" class="session">
       <header>
         <div>
@@ -321,7 +375,13 @@ onUnmounted(() => {
               <span>{{ known(item) ? '已抢 ' + item.progressPercent + '%' : '库存更新中' }}</span>
             </div>
             <progress v-if="known(item)" max="100" :value="item.progressPercent" aria-label="已抢比例"></progress>
-            <RouterLink v-if="orders.has(keyOf(row,item))" class="btn enter-sale" :to="{name:'order',params:{id:orders.get(keyOf(row,item))}}">查看订单</RouterLink>
+            <button v-if="row.status === 'SCHEDULED'" class="btn enter-sale"
+              :class="{outline:subscriptions.has(keyOf(row,item))}"
+              :disabled="loading || reading || saving.has(keyOf(row,item)) || store.sessionState === 'unknown' || now >= boundary(row)"
+              @click="subscribe(row,item)">
+              {{ reading || saving.has(keyOf(row,item)) ? '处理中…' : unavailable ? '刷新预约状态' : subscriptions.has(keyOf(row,item)) ? '取消预约' : '预约提醒' }}
+            </button>
+            <RouterLink v-else-if="orders.has(keyOf(row,item))" class="btn enter-sale" :to="{name:'order',params:{id:orders.get(keyOf(row,item))}}">查看订单</RouterLink>
             <RouterLink v-else-if="results.get(keyOf(row,item)) === 'address'" class="btn enter-sale" :to="{path:'/addresses',query:{next:route.fullPath}}">设置默认地址</RouterLink>
             <span v-else-if="results.get(keyOf(row,item)) === 'cooldown'" class="unavailable">
               {{ row.status === 'ONGOING' ? cooldownText(keyOf(row,item)) : labels[row.status] }}

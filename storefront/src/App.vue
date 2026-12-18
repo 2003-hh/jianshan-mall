@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useStore } from './store.js'
+import SaleBell from './SaleBell.vue'
 import LoginPrompt from './LoginPrompt.vue'
 import { privateReminder } from './router.js'
 
@@ -50,6 +51,7 @@ watch(
         <button aria-label="提交搜索">搜索</button>
       </form>
 
+      <SaleBell v-if="store.user && store.user.roleCode !== 'ADMIN'" :key="store.user.userId" />
       <RouterLink to="/cart">购物车<span v-if="store.user && store.cartCount"> {{ store.cartCount }}</span></RouterLink>
       <RouterLink to="/account">我的账户</RouterLink>
     </div>

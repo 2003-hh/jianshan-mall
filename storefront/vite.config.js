@@ -7,6 +7,7 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     proxy: {
+      '/api/mall/seckill/notifications/ws': { target: gateway, ws: true },
       '/api/mall/support/ws': { target: gateway, ws: true },
 
       '^/api/mall/products(?:[/?]|$)': products,

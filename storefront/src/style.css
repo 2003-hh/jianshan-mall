@@ -428,3 +428,16 @@ form .inline{display:flex;align-items:center;gap:7px}
 @media(prefers-reduced-motion:reduce){
   .home-selection .shiny-text{background:none!important;-webkit-text-fill-color:var(--ink)}
 }
+@media(min-width:881px) and (max-width:1450px){
+  .top:has(.bell),.top:has(.bell) .site-nav{gap:clamp(12px,1.5vw,22px)}
+  .top:has(.bell) .brand{margin-right:0}
+  .top:has(.bell) .search{min-width:0;flex:0 1 220px}
+}
+@media(max-width:650px){
+  .top:has(.bell){grid-template-columns:1fr auto auto auto;column-gap:10px}
+}
+@media(max-width:390px){
+  .top:has(.bell){font-size:14px}
+  .top:has(.bell) .brand{font-size:18px}
+  .top:has(.bell) .mark{display:none}
+}
