@@ -24,6 +24,8 @@ const router = createRouter({
     { path: '/payment/:id/result', redirect: to => ({ name: 'order', params: { id: to.params.id }, query: {} }) },
     { path: '/login', name: 'login', component: account },
     { path: '/register', name: 'register', component: account },
+    { path: '/subscriptions', name: 'subscriptions', component: () => import('./pages/SaleInbox.vue'), meta: privatePage },
+    { path: '/notifications', name: 'notifications', component: () => import('./pages/SaleInbox.vue'), meta: privatePage },
     { path: '/account', name: 'account', component: account, meta: privatePage },
     { path: '/addresses', name: 'addresses', component: account, meta: privatePage },
     { path: '/addresses/edit/:id?', name: 'address', component: account, meta: privatePage },
@@ -43,6 +45,7 @@ const router = createRouter({
 let lastPublicPage = '/'
 const titles = {
   cart: '查看购物车', checkout: '继续结算',
+  subscriptions: '查看我的预约', notifications: '查看站内消息',
   account: '查看我的账户', addresses: '查看收货地址', address: '管理收货地址',
   orders: '查看我的订单', order: '查看订单详情', logistics: '查看订单物流',
   'order-support': '联系人工客服', chat: '联系人工客服', request: '申请售后',
