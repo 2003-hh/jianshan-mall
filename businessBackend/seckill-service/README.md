@@ -136,3 +136,20 @@ POST /api/mall/seckill/activities/{activityId}/products/{productId}/purchase 空
 - 例：`{"success":true,"code":"OK","message":"success","data":{"status":"COOLDOWN","cooldownUntil":"2026-12-17T12:31:00Z","serverTime":"2026-12-17T12:01:00Z","progressPercent":100,"soldOut":true}}`
 - 未付取消或超时从安全关单起同场同商品冷却 30 分钟。库存延迟 2 分钟，最晚提前 1 分钟回补，不足 1 分钟立即进入到期队列。系统明确失败立即处理，无冷却。已支付售后仅按原规则退普通库存。REVIEW、支付未知和历史无快照凭证保持占用。
 - MySQL 保留历史和原截止时间，按 active_slot 限制有效占用。每秒从待办补齐 Redis returns 有序集合，单轮领取最多 32 条。DUE 经 Lua 按凭证回补，sync 阻止新扣减和关场结算，数据库配额提交后 SYNC 转 POOL。提前结束加速待办，已关场走 REQUESTED、QUEUED、DONE。缺少可信余量时暂停，恢复原数据后按凭证重查，勿手工补满。
+
+## 第 7 步 · 预约与提醒
+
+以下路径均相对 /api/mall/seckill，使用买家 MALL_SESSION。HTTP 沿用 success、code、message、data 包装。PUT 和 DELETE 带 X-CSRF-TOKEN，空请求体。分页默认 page=1、size=10，最大 100，返回 data={items,total,page,size}。
+
+- PUT /activities/{activityId}/products/{productId}/subscription 预约，DELETE 同路径取消。重复操作幂等，200 返回 data={subscribed:true/false}。仅待开始可操作，不占库存，不自动购买。
+- GET /subscriptions?page=1&size=10 按开始时间升序列出本人仍预约的待开始商品。每项含 activityId、activityName、productId、productName、startTime、status（SCHEDULED）。
+- GET /notifications?page=1&size=10 按最新优先，每项含 id、activityId、type（BEFORE_START、STARTED、CANCELLED）、content、read、createdAt。时间为 UTC ISO 字符串。点击进入对应场次。
+- GET /notifications/unread-count 返回 data={count}。PUT /notifications/{id}/read 标为已读，返回 data={read:true}。
+- WebSocket /api/mall/seckill/notifications/ws 同源 Cookie 握手，直接推送一条通知项 JSON，无外层包装。按 id 去重，连接或重连后刷新未读数与列表。退出登录时关闭连接。
+- 400 INVALID_INPUT 参数错误，401 未登录，403 无权限或 CSRF 错误，404 NOT_FOUND 商品或本人通知不存在，409 STATE_CONFLICT 已过预约窗口。
+
+### 第 7 步启用
+
+已有库执行 businessBackend/database/add-seckill-subscription.sql，空库使用 schema.sql。保留原 Redis，重载 Maven 后重启 seckill-service、api-gateway。网关默认通过 Nacos 路由 WebSocket，可用 SECKILL_WS_URI 指定 ws://127.0.0.1:8086。SECKILL_ALLOWED_ORIGINS 默认允许 localhost 和 127.0.0.1 的 5174、5175 端口，其他前端地址按实际 Origin 用英文逗号分隔。前端开发代理需开启 WebSocket 转发。
+
+同一买家同场每类最多一条通知。提前 5 分钟时已到提醒点的新预约仅参与开抢通知。商家取消时只通知仍有有效预约的买家。独立 Redis reminders 索引按场次调度，站内消息持久化后才推送。服务恢复后根据未送达买家补发，开售后跳过提前提醒，结束后不补开抢提醒。

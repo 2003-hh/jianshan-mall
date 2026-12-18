@@ -57,6 +57,11 @@ public class InternalClient {
         throw new ActivityException(401,"UNAUTHORIZED","请先登录");
     }
 
+    public boolean connectedBuyer(String cookie,String user) {
+        var buyer=session(cookie,false,null);
+        return user.equals(buyer.userId()) && "CUSTOMER".equals(buyer.roleCode());
+    }
+
     private Session session(String cookie, boolean write, String csrf) {
         try {
             var req = http.method(write ? HttpMethod.POST : HttpMethod.GET).uri(write ? sessionUrl+"?includeAddress=true" : sessionUrl)
