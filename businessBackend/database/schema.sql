@@ -462,6 +462,16 @@ CREATE TABLE IF NOT EXISTS seckill_order (
  release_state VARCHAR(16) NULL, return_no VARCHAR(64) NULL,
  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
  updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
- UNIQUE KEY uk_sk_order_no(order_no), UNIQUE KEY uk_sk_buyer(activity_id,product_id,user_id),
+ UNIQUE KEY uk_sk_order_no(order_no), 
+ COLUMN release_reason VARCHAR(32) NULL,
+ COLUMN release_due_at DATETIME(6) NULL,
+ COLUMN cooldown_until DATETIME(6) NULL,
+ COLUMN retry_at DATETIME(6) NULL,
+ COLUMN active_slot TINYINT GENERATED ALWAYS AS
+   (CASE WHEN release_reason IN ('USER_CANCELLED','PAYMENT_EXPIRED','CREATE_FAILED')
+      AND release_state IN ('SYNC','POOL','DONE') THEN NULL ELSE 1 END) STORED,
+ UNIQUE KEY uk_sk_buyer(activity_id,product_id,user_id,active_slot),
+ KEY idx_sk_due(release_state,retry_at,release_due_at),
+ KEY idx_sk_cooldown(activity_id,product_id,user_id,cooldown_until),
  KEY idx_sk_release(release_state,record_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

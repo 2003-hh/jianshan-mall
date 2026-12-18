@@ -126,4 +126,13 @@ POST /api/mall/seckill/activities/{activityId}/products/{productId}/purchase 空
 3. 重载 Maven，先启动或重启 trade-service，再启动或重启 seckill-service。其他服务沿用现有配置，勿混跑旧版关场任务。使用有默认地址的买家参与新场次。
 4. 队列 jianshan.seckill.create.v1 只传凭证号。预扣时同一 Hash 写入地址和商品快照。后台将快照存入 seckill_order，按原号投递。领取后约 10 秒复查，确认投递后同一轮 2 分钟内不重复发送。消费者默认并发 2、预取 4，按记录加锁，扣活动配额、创建订单与写关联同事务提交后 ACK。支付期限从建单起按活动分钟数计算。
 5. 消费异常三次进入 REVIEW，买家仍显示等待，保留占用。人工按 record_id 和对应 JM-去掉连字符的凭证号核查。确认无订单且故障解除后，仅将该 REVIEW 记录恢复 PENDING、attempts 清零，由原索引补投。禁止直接释放不确定库存。第 4 步无快照的历史凭证保持待核查，不自动建单。
-6. 关场只退 Redis 余量，MySQL 留足未消费凭证。取消、超时安全关单和需要回补的退款按原划拨号归还普通库存，不重新开放抢购名额。release_state 依次 REQUESTED、QUEUED、DONE。
+6. 关场只退 Redis 余量，MySQL 留足未消费凭证。第 5 步已登记的普通归还继续按原划拨号执行，新任务见第 6 步。release_state 依次 REQUESTED、QUEUED、DONE。
+
+## 第 6 步 · 异常恢复与库存回补
+
+已有第 5 步库执行 `database/add-seckill-recovery.sql`（可重跑），更早版本先执行 add-seckill-order.sql。空库沿用 schema.sql。保留 Redis 数据卷、RabbitMQ 和活动数据，停止旧版交易和秒杀实例，升级后启动 seckill-service、trade-service。无需修改网关。
+
+- GET /api/mall/seckill/activities/{activityId}/products/{productId}/purchase 沿用买家会话。POST 同路径冷却时返回 409 PURCHASE_COOLDOWN，请重新 GET。倒计时用 cooldownUntil 减 serverTime，结束后重新读取资格和场次，不自动提交。已释放且冷却到期返回 NONE。原订单仍在我的订单中。
+- 例：`{"success":true,"code":"OK","message":"success","data":{"status":"COOLDOWN","cooldownUntil":"2026-12-17T12:31:00Z","serverTime":"2026-12-17T12:01:00Z","progressPercent":100,"soldOut":true}}`
+- 未付取消或超时从安全关单起同场同商品冷却 30 分钟。库存延迟 2 分钟，最晚提前 1 分钟回补，不足 1 分钟立即进入到期队列。系统明确失败立即处理，无冷却。已支付售后仅按原规则退普通库存。REVIEW、支付未知和历史无快照凭证保持占用。
+- MySQL 保留历史和原截止时间，按 active_slot 限制有效占用。每秒从待办补齐 Redis returns 有序集合，单轮领取最多 32 条。DUE 经 Lua 按凭证回补，sync 阻止新扣减和关场结算，数据库配额提交后 SYNC 转 POOL。提前结束加速待办，已关场走 REQUESTED、QUEUED、DONE。缺少可信余量时暂停，恢复原数据后按凭证重查，勿手工补满。

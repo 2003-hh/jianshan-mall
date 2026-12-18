@@ -158,7 +158,7 @@ public class OrderService {
     public void recover() {
         for (String number : orders.expired()) {
             safely(number, () -> {
-                if (orders.beginClose(number, "PAYMENT_EXPIRED", true) == 1) advance(find(null, number));
+                if (store.expire(number)) advance(find(null, number));
             });
         }
         for (String number : orders.recoverable()) {
@@ -184,8 +184,7 @@ public class OrderService {
 
         if ("SECKILL".equals(row.source())) {
             if (closing) {
-                orders.requestReturn(row.orderNo());
-                if (orders.returned(row.orderNo())) orders.finishClose(row.orderNo());
+                store.recoverClose(row.orderNo());
             }
             return find(null,row.orderNo());
         }

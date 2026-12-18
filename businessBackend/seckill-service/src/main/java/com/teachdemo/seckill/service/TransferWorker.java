@@ -16,8 +16,10 @@ public class TransferWorker {
     private final InternalClient client;
     private final ObjectMapper json;
     private final ActivityRepository db;
+    private final ReservationStock stock;
 
-    TransferWorker(ActivityStore store, InternalClient client, ObjectMapper json, ActivityRepository db) {
+    TransferWorker(ActivityStore store, InternalClient client, ObjectMapper json, ActivityRepository db,ReservationStock stock) {
+        this.stock=stock;
         this.store = store;
         this.client = client;
         this.json = json;
@@ -41,6 +43,23 @@ public class TransferWorker {
         }
         // 划拨确认时已过期，继续处理同一事务生成的归还任务。
         if (followUp != null) process(followUp);
+    }
+
+    // ZSet 仅是调度索引。领取后崩溃由下一轮从 MySQL 原到期时间补齐。
+    @Scheduled(fixedDelay=1000)
+    public void replenish() {
+        try {
+            for (var id:stock.due(db.dueReturns())) {
+                try {
+                    if (store.recoverReturn(id)) store.recoverReturn(id);
+                } catch (RuntimeException ex) {
+                    db.postpone(id);
+                    LOG.warn("秒杀回补 {} 等待按原凭证重查",id);
+                }
+            }
+        } catch (org.redisson.client.RedisException ex) {
+            LOG.warn("秒杀回补等待 Redis 恢复");
+        }
     }
 
     @Scheduled(fixedDelayString="${seckill.retry-ms:5000}")

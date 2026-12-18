@@ -234,3 +234,5 @@ JSON 成功响应采用 `{success:true,code:"OK",message:"success",data:…}`。
 ## 秒杀订单
 
 先执行 database/add-seckill-order.sql，再按 [秒杀服务说明](../seckill-service/README.md) 配置 RabbitMQ。订单 source=SECKILL，seckill=true。沿用原订单详情、支付、取消。首次发起支付前可带 MALL_SESSION、CSRF 调用 PUT /api/mall/orders/{orderNo}/address，JSON {"addressId":123}，200 后重查详情。地址须为本人所有，404 表示不存在或无权访问，409 ORDER_STATE_CONFLICT 表示不可修改。
+
+第 6 步升级先执行 database/add-seckill-recovery.sql，沿用安全关单条件，在订单取消事务中登记同场同商品 30 分钟冷却和独立回补时间。无需修改订单主表。详见[回补说明](../seckill-service/README.md)。

@@ -5,6 +5,7 @@ import com.teachdemo.seckill.repository.ActivityRepository.Eligibility;
 import com.teachdemo.seckill.integration.InternalClient.Address;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import org.redisson.api.RScript;
@@ -53,11 +54,17 @@ public class PurchaseEligibility {
         this.rate = rate;
     }
 
-    public record Result(String status,String recordId,String orderNo,Integer progressPercent,boolean soldOut) {}
+    public record Result(String status,String recordId,String orderNo,Integer progressPercent,boolean soldOut,
+                         Instant cooldownUntil,Instant serverTime) {
+        Result(String status,String recordId,String orderNo,Integer progress,boolean soldOut) {
+            this(status,recordId,orderNo,progress,soldOut,null,Instant.now());
+        }
+    }
 
     private Result result(List<String> values) {
         String value=values.get(0);
         switch (value) {
+            case "COOLDOWN" -> throw denied("PURCHASE_COOLDOWN","本场该商品正在冷却，请稍后再试");
             case "EMPTY" -> throw denied("SOLD_OUT","商品已抢光");
             case "ENDED" -> throw denied("ACTIVITY_ENDED","活动已结束");
             case "EARLY" -> throw denied("ACTIVITY_NOT_STARTED","活动尚未开始");
@@ -76,10 +83,21 @@ public class PurchaseEligibility {
 
     public Result query(String user,long activityId,long productId) {
         try {
-            var current=result(stock.lookup(ReservationStock.key(activityId,productId),user));
-            if (!"PENDING".equals(current.status())) return current;
+            String key=ReservationStock.key(activityId,productId);
+            var current=result(stock.lookup(key,user));
+            var until=activities.cooldown(activityId,productId,user);
+            if (until!=null) {
+                Instant deadline=until.toInstant(ZoneOffset.UTC);
+                stock.cool(key,user,deadline);
+                return new Result("COOLDOWN",null,null,current.progressPercent(),current.soldOut(),deadline,Instant.now());
+            }
+            if ("NONE".equals(current.status())) return current;
             // 交易事务可能已提交，但索引任务尚未回写 Redis。
             var ticket=activities.ticket(current.recordId());
+            if (ticket!=null && "DONE".equals(ticket.releaseState()) && ticket.releaseReason()!=null
+                    && !"REFUND".equals(ticket.releaseReason()) && user.equals(ticket.userId())
+                    && ticket.activityId()==activityId && ticket.productId()==productId)
+                return new Result("NONE",null,null,current.progressPercent(),current.soldOut());
             if (ticket!=null && ticket.activityId()==activityId && ticket.productId()==productId
                     && user.equals(ticket.userId()) && List.of("CREATED","FAILED").contains(ticket.status()))
                 return new Result(ticket.status(),current.recordId(),ticket.orderNo(),current.progressPercent(),current.soldOut());
@@ -94,6 +112,8 @@ public class PurchaseEligibility {
             takeQuota(user);
             var row=activities.eligibility(activityId,productId);
             var prior=query(user,activityId,productId);
+            if ("COOLDOWN".equals(prior.status()))
+                throw denied("PURCHASE_COOLDOWN","本场该商品正在冷却，请稍后再试");
             if (!"NONE".equals(prior.status())) return prior;
             checkActivity(row);
             checkProduct(row);

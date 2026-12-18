@@ -14,9 +14,17 @@ public interface ActivityRepository {
                        String code,String name,String imageUrl,java.math.BigDecimal price,int minutes) {}
     Eligibility eligibility(long activityId, long productId);
 
-    record Ticket(long activityId,long productId,String userId,String status,String orderNo,String releaseState,int attempts) {}
+    record Ticket(long activityId,long productId,String userId,String status,String orderNo,String releaseState,int attempts,String releaseReason) {}
     void stage(String id,long activity,long product,String user,String snapshot);
     Ticket ticket(String id);
+    record Due(String id,LocalDateTime dueAt) {}
+    List<Due> dueReturns();
+    LocalDateTime cooldown(long activity,long product,String user);
+    int restoreQuota(long activity,long product);
+    int transition(String id,String before,String after);
+    void expedite(long activity);
+    void postpone(String id);
+    boolean ready(String id);
     List<String> releases();
     int queueReturn(String id,String no);
     int pendingOne(long activity,long product);
