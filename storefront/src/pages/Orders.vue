@@ -19,6 +19,44 @@ const result = ref(null)
 const order = ref(null)
 const loading = ref(true)
 const busy = ref(false)
+const choices = ref(null)
+const addressId = ref(null)
+const addressMessage = ref('')
+const editableAddress = computed(() => route.name === 'order' && order.value?.seckill === true &&
+  order.value.status === 'PENDING_PAYMENT' && order.value.paymentStatus !== 'PAID' && !closing(order.value))
+
+async function changeAddress(save = false) {
+  if (!editableAddress.value || busy.value || activity.value || (save && !addressId.value)) return
+  const number = order.value.orderNo
+  const user = store.user?.userId
+  const current = () => order.value?.orderNo === number && store.user?.userId === user
+  busy.value = true
+  addressMessage.value = ''
+  try {
+    if (!save) {
+      const rows = await store.privateRequest('/addresses')
+      if (current()) {
+        choices.value = rows
+        addressId.value = null
+      }
+      return
+    }
+    await store.privateRequest('/orders/' + encodeURIComponent(number) + '/address', {
+      method:'PUT', body:{ addressId:addressId.value },
+    })
+    if (!current()) return
+    choices.value = null
+    await load(false)
+    if (current() && !error.value) addressMessage.value = '已更新本单收货地址。'
+  } catch (e) {
+    if (!current() || e.name === 'AbortError') return
+    addressMessage.value = e.status === 409 ? '订单状态已变化，请核对最新信息。' : '暂时无法更换地址，请重新选择。'
+    choices.value = null
+    if (save) await load(false)
+  } finally {
+    if (current()) busy.value = false
+  }
+}
 const error = ref('')
 const cancelError = ref('')
 const cancellation = ref(null)
@@ -158,6 +196,8 @@ async function load(checkPayment = true) {
 
 watch([() => route.name, () => route.params.id, () => route.query.status, () => store.user?.userId], (_, prior) => {
   resetPayment()
+  choices.value = null
+  addressMessage.value = ''
   cancelTarget.value = null
   busy.value = false
   page.value = 1
@@ -483,13 +523,31 @@ async function cancelOrder() {
       </div>
       <aside class="summary stack checkout-receipt">
         <h3>订单摘要</h3>
+        <small v-if="order.seckill">秒杀订单</small>
         <p v-if="order.address">{{ order.address.name }}　{{ order.address.phone }}<br>{{ order.address.region }} {{ order.address.street }}</p>
+        <template v-if="editableAddress">
+          <button v-if="!choices" class="btn outline" :disabled="busy || !!activity" @click="changeAddress()">更换收货地址</button>
+          <form v-else class="stack" @submit.prevent="changeAddress(true)">
+            <label v-if="choices.length">本单收货地址
+              <select v-model="addressId" required style="width:100%" :disabled="busy">
+                <option disabled :value="null">请选择地址</option>
+                <option v-for="a in choices" :key="a.id" :value="a.id">{{ a.name }} {{ a.phone }} {{ a.region }} {{ a.street }}</option>
+              </select>
+            </label>
+            <RouterLink v-else to="/addresses">前往添加收货地址</RouterLink>
+            <div class="actions">
+              <button type="button" class="btn outline" :disabled="busy" @click="choices = null">取消</button>
+              <button v-if="choices.length" class="btn" :disabled="!addressId || busy || !!activity">确认更换</button>
+            </div>
+          </form>
+        </template>
+        <p v-if="addressMessage" role="status">{{ addressMessage }}</p>
         <div class="between"><span>商品金额</span><b>{{ order.subtotal == null ? '—' : '¥' + order.subtotal }}</b></div>
         <div class="between"><span>运费</span><b>{{ order.freight == null ? '—' : '¥' + order.freight }}</b></div>
         <hr>
         <div class="between"><span>订单金额</span><strong class="price">¥{{ order.payable }}</strong></div>
         <PaymentControls v-if="route.name === 'order' && !closing(order) && order.status !== 'CANCELLED'" :action="action" :activity="activity" :paid="paid"
-          :error="paymentError" :busy="busy" :can-check="canCheck" :unavailable="action === 'NONE' && order.status === 'PENDING_PAYMENT'"
+          :error="paymentError" :busy="busy || (editableAddress && !!choices)" :can-check="canCheck" :unavailable="action === 'NONE' && order.status === 'PENDING_PAYMENT'"
           @pay="runPayment('start')" @check="refreshPayment" />
         <template v-if="route.name === 'order'">
           <RouterLink v-if="order.canRequestRefund" class="btn outline" :to="{ name: 'request', params: { id: order.orderNo } }">申请售后</RouterLink>
