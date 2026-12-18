@@ -18,6 +18,11 @@ spring:
           httpclient:
             response-timeout: 55s
           routes:
+            - id: seckill-notifications-ws
+              order: -6
+              uri: ${SECKILL_WS_URI:lb:ws://seckill-service}
+              predicates:
+                - Path=/api/mall/seckill/notifications/ws
             - id: seckill
               order: -5
               uri: ${SECKILL_ROUTE_URI:lb://seckill-service}

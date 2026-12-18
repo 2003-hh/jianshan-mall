@@ -29,8 +29,10 @@ class SeckillSecurity {
     SecurityFilterChain security(HttpSecurity http, InternalClient upstream, ObjectMapper json) throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
         var admin = paths.matcher("/api/admin/seckill/**");
-        var purchase = paths.matcher(
-            "/api/mall/seckill/activities/{activityId}/products/{productId}/purchase");
+        var buyer = new org.springframework.security.web.util.matcher.OrRequestMatcher(
+            paths.matcher("/api/mall/seckill/activities/{activityId}/products/{productId}/purchase"),
+            paths.matcher("/api/mall/seckill/activities/{activityId}/products/{productId}/subscription"),
+            paths.matcher("/api/mall/seckill/subscriptions"),paths.matcher("/api/mall/seckill/notifications/**"));
         http.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .requestCache(cache -> cache.disable()).formLogin(form -> form.disable()).httpBasic(basic -> basic.disable())
             .logout(logout -> logout.disable())
@@ -39,7 +41,7 @@ class SeckillSecurity {
             .addFilterBefore(new OncePerRequestFilter() {
                 @Override
                 protected boolean shouldNotFilter(HttpServletRequest request) {
-                    return !admin.matches(request) && !purchase.matches(request);
+                    return !admin.matches(request) && !buyer.matches(request);
                 }
 
                 @Override
@@ -50,7 +52,7 @@ class SeckillSecurity {
                         session = upstream.authenticate(request, CsrfFilter.DEFAULT_CSRF_MATCHER.matches(request));
                         if (session.userId().isBlank())
                             throw new ActivityException(503, "SESSION_CHECK_UNAVAILABLE", "暂时无法校验登录状态");
-                        if (purchase.matches(request) && !"CUSTOMER".equals(session.roleCode()))
+                        if (buyer.matches(request) && !"CUSTOMER".equals(session.roleCode()))
                             throw new ActivityException(403, "FORBIDDEN", "请使用买家账号参与");
                         if (admin.matches(request) && !"ADMIN".equals(session.roleCode())) {
                             throw new ActivityException(403, "FORBIDDEN", "需要管理员权限");
@@ -76,7 +78,7 @@ class SeckillSecurity {
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/mall/seckill/activities",
                     "/api/mall/seckill/activities/*").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.POST, "/internal/seckill/display/products/*").permitAll()
-                .requestMatchers(purchase).hasRole("CUSTOMER")
+                .requestMatchers(buyer).hasRole("CUSTOMER")
                 .requestMatchers(admin).hasRole("ADMIN")
                 .anyRequest().denyAll());
         return http.build();

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teachdemo.seckill.repository.ReminderRepository">
+  <select id="product" resultType="boolean">
+    SELECT COUNT(*) FROM seckill_activity_item WHERE activity_id=#{activity} AND product_id=#{product}
+  </select>
+  <insert id="subscribe">
+    INSERT INTO seckill_subscription(activity_id,product_id,user_id,effective_at)
+    VALUES(#{activity},#{product},#{user},UTC_TIMESTAMP(6))
+    ON DUPLICATE KEY UPDATE effective_at=IF(active=1,effective_at,UTC_TIMESTAMP(6)),active=1
+  </insert>
+  <update id="cancel">
+    UPDATE seckill_subscription SET active=0 WHERE activity_id=#{activity} AND product_id=#{product} AND user_id=#{user}
+  </update>
+  <sql id="mine">
+    FROM seckill_subscription s JOIN seckill_activity a ON a.id=s.activity_id
+    JOIN seckill_activity_item i ON i.activity_id=s.activity_id AND i.product_id=s.product_id
+    WHERE s.user_id=#{user} AND s.active=1 AND a.status='SCHEDULED' AND a.start_time>UTC_TIMESTAMP(6)
+  </sql>
+  <select id="subscriptions" resultType="com.teachdemo.seckill.repository.ReminderRepository$Subscription">
+    SELECT a.id,a.name,i.product_id,i.product_name,a.start_time,a.status <include refid="mine"/>
+    ORDER BY a.start_time,a.id,i.product_id LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="subscriptionCount" resultType="long">SELECT COUNT(*) <include refid="mine"/></select>
+  <sql id="inbox">
+    SELECT id,activity_id,notice_type,content,is_read,created_at FROM user_notification WHERE user_id=#{user}
+  </sql>
+  <select id="notifications" resultType="com.teachdemo.seckill.repository.ReminderRepository$Notice">
+    <include refid="inbox"/> ORDER BY id DESC LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="notice" resultType="com.teachdemo.seckill.repository.ReminderRepository$Notice">
+    <include refid="inbox"/> AND id=#{id}
+  </select>
+  <select id="total" resultType="long">
+    SELECT COUNT(*) FROM user_notification WHERE user_id=#{user} <if test="unread">AND is_read=0</if>
+  </select>
+  <update id="mark">UPDATE user_notification SET is_read=1 WHERE user_id=#{user} AND id=#{id}</update>
+
+  <!-- 仅扫描有预约的有效场次，取消通知可跨结束时间补发。 -->
+  <select id="scenes" resultType="com.teachdemo.seckill.repository.ReminderRepository$Scene">
+    SELECT a.id,a.start_time,a.status,
+      EXISTS(SELECT 1 FROM seckill_subscription b WHERE b.activity_id=a.id AND b.active=1
+        AND b.effective_at &lt; DATE_SUB(a.start_time,INTERVAL 5 MINUTE)
+        AND NOT EXISTS(SELECT 1 FROM user_notification n WHERE n.user_id=b.user_id
+          AND n.activity_id=a.id AND n.notice_type='BEFORE_START')) AS early
+    FROM seckill_activity a WHERE a.id>#{cursor}
+      AND ((a.status IN ('SCHEDULED','ONGOING') AND a.end_time>UTC_TIMESTAMP(6)) OR a.status='CANCELLED')
+      AND EXISTS (SELECT 1 FROM seckill_subscription s WHERE s.activity_id=a.id AND s.active=1
+        AND NOT EXISTS (SELECT 1 FROM user_notification n WHERE n.activity_id=a.id AND n.user_id=s.user_id
+          AND n.notice_type=IF(a.status='CANCELLED','CANCELLED','STARTED')))
+    ORDER BY a.id LIMIT 100
+  </select>
+  <!-- 已落库的买家自然移出下一页，恢复时无需依赖进程内页码。 -->
+  <select id="recipients" resultType="com.teachdemo.seckill.repository.ReminderRepository$Recipient">
+    SELECT s.user_id,MIN(i.product_name),COUNT(*) FROM seckill_subscription s
+    JOIN seckill_activity_item i ON i.activity_id=s.activity_id AND i.product_id=s.product_id
+    JOIN seckill_activity a ON a.id=s.activity_id
+    WHERE s.activity_id=#{activity} AND s.active=1
+    <choose>
+      <when test="type=='BEFORE_START'">
+        AND s.effective_at &lt; DATE_SUB(a.start_time,INTERVAL 5 MINUTE)
+        AND UTC_TIMESTAMP(6) &lt; a.start_time AND UTC_TIMESTAMP(6)>=DATE_SUB(a.start_time,INTERVAL 5 MINUTE)
+      </when>
+      <when test="type=='STARTED'">
+        AND s.effective_at &lt; a.start_time AND UTC_TIMESTAMP(6)>=a.start_time AND UTC_TIMESTAMP(6)&lt;a.end_time
+      </when>
+      <otherwise>AND a.status='CANCELLED'</otherwise>
+    </choose>
+    AND NOT EXISTS(SELECT 1 FROM user_notification n WHERE n.user_id=s.user_id
+      AND n.activity_id=s.activity_id AND n.notice_type=#{type})
+    GROUP BY s.user_id ORDER BY s.user_id LIMIT 50
+  </select>
+  <insert id="insert">
+    INSERT INTO user_notification(user_id,activity_id,notice_type,content,created_at)
+    SELECT #{user},id,#{type},#{content},UTC_TIMESTAMP(6) FROM seckill_activity WHERE id=#{activity}
+    <choose>
+      <when test="type=='BEFORE_START'">AND start_time>UTC_TIMESTAMP(6) AND status='SCHEDULED'</when>
+      <when test="type=='STARTED'">AND end_time>UTC_TIMESTAMP(6) AND status IN ('ONGOING','SCHEDULED')</when>
+      <otherwise>AND status='CANCELLED'</otherwise>
+    </choose>
+  </insert>
+  <select id="insertedId" resultType="long">SELECT LAST_INSERT_ID()</select>
+</mapper>
