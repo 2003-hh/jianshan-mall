@@ -29,6 +29,22 @@ const money = value => value == null ? '—' : '¥' + Number(value).toFixed(2)
 const known = item => Number.isInteger(item.progressPercent) && item.progressPercent >= 0 && item.progressPercent <= 100
 const store = useStore()
 const results = ref(new Map())
+const orders = ref(new Map())
+const polls = new Map()
+const cooldowns = ref(new Map())
+const elapsed = ref(performance.now())
+function cooldownText(key) {
+  const seconds = Math.ceil((cooldowns.value.get(key) - elapsed.value) / 1000)
+  if (!(seconds > 0)) return '正在确认参与资格'
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0') + ' 后可再试'
+}
+function clearPolls() {
+  polls.forEach(timer => clearTimeout(timer))
+  polls.clear()
+  orders.value.clear()
+  cooldowns.value.clear()
+  context++
+}
 let context = 0
 const feedback = ref('')
 let noticeTimer
@@ -78,22 +94,27 @@ function restore() {
   for (const row of sessions.value) {
     for (const item of row.items) {
       const key = keyOf(row,item)
-      if (!results.value.has(key) && remembered(key)) void purchase(row,item,true)
+      const state = results.value.get(key)
+      // 只回查本账号参与过的商品，包括已经售罄的商品。
+      if (['created','cooldown','failed','waiting','unknown'].includes(state) || (!state && remembered(key))) {
+        void purchase(row,item,true,6,true)
+      }
     }
   }
 }
 watch([id, page, () => store.user?.userId], () => {
-  context++
+  clearPolls()
   results.value.clear()
   feedback.value = ''
 }, { flush: 'sync' })
 watch([sessions, () => store.user?.userId], restore)
 
-async function purchase(row, item, query = false) {
+async function purchase(row, item, query = false, remaining = 6, silent = false) {
   const key = keyOf(row,item)
   const state = results.value.get(key)
-  if (state && state !== 'unknown') return
-  if (!query && (state || loading.value || !available(row, item, performance.now() + offset))) return
+  if (state === 'checking' || state === 'sending') return
+  if (polls.has(key)) return
+  if (!query && ((state && state !== 'failed') || loading.value || !available(row, item, performance.now() + offset))) return
   const source = route.fullPath
   const prompt = (expired = false) => requestLogin({
     source, next: source, title: expired ? '登录已失效，请重新登录' : '登录后参与秒杀',
@@ -102,6 +123,8 @@ async function purchase(row, item, query = false) {
   if (!store.user) return prompt()
   const generation = context
   const path = '/seckill/activities/' + row.id + '/products/' + item.productId + '/purchase'
+  orders.value.delete(key)
+  cooldowns.value.delete(key)
   results.value.set(key, query ? 'checking' : 'sending')
   if (!query) remember(key,true)
   let timer
@@ -111,24 +134,57 @@ async function purchase(row, item, query = false) {
       new Promise((_,reject) => { timer = setTimeout(() => reject(new Error('timeout')), 10000) }),
     ])
     if (generation !== context) return
-    if (query && data?.status === 'NONE') {
-      results.value.delete(key)
-      remember(key,false)
-      notify('暂未查到抢购记录')
-      return
-    }
-    if (data?.status !== 'PENDING' || !data.recordId) throw new Error('unknown')
-    results.value.set(key,'reserved')
-    remember(key,true)
     const product = sessions.value.find(r => r.id === row.id)?.items.find(i => i.productId === item.productId)
     if (product && known(data)) {
       product.progressPercent = data.progressPercent
       product.soldOut = data.soldOut
     }
+    if (query && data?.status === 'COOLDOWN') {
+      const remainingMs = Date.parse(data.cooldownUntil) - Date.parse(data.serverTime)
+      if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
+        results.value.set(key,'unknown')
+        return
+      }
+      // 用本人结果中的服务器时间计算间隔，不受场次重新校时影响。
+      elapsed.value = performance.now()
+      cooldowns.value.set(key, elapsed.value + remainingMs)
+      results.value.set(key,'cooldown')
+      remember(key,true)
+      return
+    }
+    if (query && data?.status === 'NONE') {
+      results.value.delete(key)
+      remember(key,false)
+      if (!silent) notify('暂未查到抢购记录')
+      return
+    }
+    if (data?.status === 'CREATED' && data.orderNo) {
+      orders.value.set(key, data.orderNo)
+      results.value.set(key,'created')
+    } else if (data?.status === 'FAILED') {
+      results.value.set(key,'failed')
+    } else if (data?.status === 'PENDING') {
+      results.value.set(key, remaining ? 'reserved' : 'waiting')
+      if (remaining) {
+        polls.set(key, setTimeout(() => {
+          polls.delete(key)
+          if (generation !== context) return
+          if (document.hidden) results.value.set(key, 'waiting')
+          else void purchase(row,item,true,remaining - 1)
+        }, 2500))
+      }
+    } else throw new Error('unknown')
+    remember(key,true)
   } catch (e) {
     if (e.status === 401 && !store.user && route.fullPath === source && !controller.signal.aborted) return prompt(true)
     if (generation !== context) return
-    if (!query && (!e.status || e.status >= 500 || e.code === 'ALREADY_PURCHASED')) {
+    if (e.code === 'DEFAULT_ADDRESS_REQUIRED') {
+      remember(key,false)
+      results.value.set(key,'address')
+      notify('请先设置默认收货地址')
+      return
+    }
+    if (!query && (!e.status || e.status >= 500 || e.code === 'ALREADY_PURCHASED' || e.code === 'PURCHASE_COOLDOWN')) {
       results.value.set(key,'unknown')
       return purchase(row,item,true)
     }
@@ -195,8 +251,17 @@ async function load(reset = false) {
   }
 }
 function tick() {
-  now.value = performance.now() + offset
-  if (!document.hidden && now.value >= nextBoundary) void load()
+  elapsed.value = performance.now()
+  now.value = elapsed.value + offset
+  if (document.hidden || loading.value || error.value) return
+  // 同一秒到期只刷新一次场次，随后由 restore 确认本人资格。
+  let expired = false
+  for (const [key, until] of cooldowns.value) {
+    if (until > elapsed.value) continue
+    cooldowns.value.delete(key)
+    expired = true
+  }
+  if (now.value >= nextBoundary || expired) void load()
 }
 function resume() {
   clearTimeout(resumeTimer)
@@ -209,7 +274,7 @@ onMounted(() => {
   window.addEventListener('focus',resume)
 })
 onUnmounted(() => {
-  context++
+  clearPolls()
   clearTimeout(noticeTimer)
   clearInterval(clock)
   clearTimeout(resumeTimer)
@@ -229,7 +294,7 @@ onUnmounted(() => {
   <p v-if="error" class="panel" role="alert">{{ error }}</p>
   <p v-else-if="!sessions.length" class="panel" role="status">{{ loading ? '正在读取活动…' : '暂无秒杀活动，稍后再来看看。' }}</p>
   <template v-else>
-
+    <p class="intro">抢购使用默认收货地址，付款前可在订单详情更换。</p>
     <section v-for="row in sessions" :key="row.id" class="session">
       <header>
         <div>
@@ -256,7 +321,16 @@ onUnmounted(() => {
               <span>{{ known(item) ? '已抢 ' + item.progressPercent + '%' : '库存更新中' }}</span>
             </div>
             <progress v-if="known(item)" max="100" :value="item.progressPercent" aria-label="已抢比例"></progress>
-            <button v-if="results.get(keyOf(row,item)) === 'reserved'" class="btn enter-sale reserved" disabled>已抢到，等待生成订单</button>
+            <RouterLink v-if="orders.has(keyOf(row,item))" class="btn enter-sale" :to="{name:'order',params:{id:orders.get(keyOf(row,item))}}">查看订单</RouterLink>
+            <RouterLink v-else-if="results.get(keyOf(row,item)) === 'address'" class="btn enter-sale" :to="{path:'/addresses',query:{next:route.fullPath}}">设置默认地址</RouterLink>
+            <span v-else-if="results.get(keyOf(row,item)) === 'cooldown'" class="unavailable">
+              {{ row.status === 'ONGOING' ? cooldownText(keyOf(row,item)) : labels[row.status] }}
+            </span>
+            <button v-else-if="results.get(keyOf(row,item)) === 'failed' && available(row,item)" class="btn enter-sale"
+              :disabled="loading" @click="purchase(row,item)">重新抢购</button>
+            <span v-else-if="results.get(keyOf(row,item)) === 'failed'" class="unavailable">{{ row.status === 'ENDED' ? '已结束' : item.soldOut ? '已抢光' : '未能生成订单' }}</span>
+            <button v-else-if="results.get(keyOf(row,item)) === 'waiting'" class="btn enter-sale reserved" @click="purchase(row,item,true)">等待生成订单 · 刷新</button>
+            <button v-else-if="results.get(keyOf(row,item)) === 'reserved'" class="btn enter-sale reserved" disabled>已抢到，等待生成订单</button>
             <button v-else-if="results.get(keyOf(row,item)) === 'unknown'" class="btn enter-sale" @click="purchase(row,item,true)">查询抢购结果</button>
             <button v-else-if="results.has(keyOf(row,item))" class="btn enter-sale" disabled>
               {{ results.get(keyOf(row,item)) === 'sending' ? '提交中…' : '查询中…' }}
@@ -264,7 +338,8 @@ onUnmounted(() => {
             <button v-else-if="available(row,item)" class="btn enter-sale"
               :disabled="loading || store.sessionState === 'unknown'" @click="purchase(row,item)">立即抢购</button>
             <span v-else class="unavailable">{{ row.status !== 'ONGOING' ? labels[row.status] : item.soldOut ? '已抢光' : '暂不可抢' }}</span>
-            <button v-if="store.user && !results.has(keyOf(row,item)) && row.status !== 'SCHEDULED'" class="lookup" @click="purchase(row,item,true)">查看我的抢购结果</button>
+            <RouterLink v-if="results.get(keyOf(row,item)) === 'cooldown'" class="lookup" to="/orders">查看历史订单</RouterLink>
+            <button v-else-if="store.user && !results.has(keyOf(row,item)) && row.status !== 'SCHEDULED'" class="lookup" @click="purchase(row,item,true)">查看我的抢购结果</button>
           </article>
         </div>
       </template>
@@ -278,7 +353,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.lookup { background:none; border:0; padding:8px 0 0; font-size:13px; color:var(--sub) }
+.lookup { text-align:center; background:none; border:0; padding:8px 0 0; font-size:13px; color:var(--sub) }
 .lookup:hover { text-decoration:underline }
 .enter-sale.reserved { white-space:normal; background:var(--tint); color:var(--ink); opacity:1; font-size:14px; padding-inline:4px }
 .sale-toast { position:fixed; z-index:1000; bottom:calc(32px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:max-content; max-width:90vw; background:#17382f; color:white; padding:11px 20px; border-radius:10px; box-shadow:0 5px 22px #12271c26; font-size:15px; text-align:center; pointer-events:none }
@@ -286,7 +361,7 @@ onUnmounted(() => {
 header > div { min-width:0; flex:1 1 310px }
 .enter-sale,.unavailable { width:100%; margin-top:auto; min-height:46px; display:grid; place-items:center }
 .unavailable { background:var(--tint); color:var(--sub) }
-.description { color:var(--sub); margin:0 0 18px }
+.intro,.description { color:var(--sub); margin:0 0 18px }
 .session { margin-bottom:40px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
 .session header { padding:24px 28px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; background:var(--ink); color:var(--paper) }
 header h2 { margin:6px 0 10px }
