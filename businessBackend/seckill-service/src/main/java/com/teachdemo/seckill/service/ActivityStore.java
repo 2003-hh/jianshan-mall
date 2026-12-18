@@ -179,6 +179,7 @@ public class ActivityStore {
     }
 
     private String close(Activity row, Status target) {
+        db.expedite(row.id());
         var items=db.items(row.id());
         List<String> frozen=null;
         // 开售前取消和划拨确认时已过期都没有放行过买家。其余场次必须先冻结 Redis。
@@ -210,6 +211,50 @@ public class ActivityStore {
         return enqueue(row.id(),new Batch("RETURN",row.allocationNo(),lines));
     }
 
+    // 与关场保持相同锁顺序。第一次事务确认配额，第二次事务才解除 Redis 的同步标记。
+    public boolean recoverReturn(String id) {
+        var first=db.ticket(id);
+        if (first==null) return false;
+        var row=load(first.activityId(),true);
+        var ticket=db.ticket(id);
+        if (!db.ready(id)) return false;
+        String key=ReservationStock.key(row.id(),ticket.productId());
+        if ("SYNC".equals(ticket.releaseState())) {
+            if (!stock.acknowledge(key,ticket.userId(),id) || db.transition(id,"SYNC","POOL")!=1)
+                throw conflict();
+            return false;
+        }
+        if (!"DUE".equals(ticket.releaseState())) return false;
+        var until=db.cooldown(row.id(),ticket.productId(),ticket.userId());
+        if (until!=null) stock.cool(key,ticket.userId(),until.toInstant(ZoneOffset.UTC));
+        var item=db.items(row.id()).stream().filter(i -> i.productId()==ticket.productId()).findFirst().orElseThrow();
+        String destination=stock.restore(key,ticket.userId(),id,phase(row,now())==ONGOING,
+            row.endTime().toInstant(ZoneOffset.UTC),item.totalStock());
+        if ("POOL".equals(destination)) {
+            if (db.restoreQuota(row.id(),ticket.productId())!=1 || db.transition(id,"DUE","SYNC")!=1)
+                throw conflict();
+            return true;
+        }
+        if (!"NORMAL".equals(destination)) {
+            db.postpone(id);
+            return false;
+        }
+        if (db.transition(id,"DUE","REQUESTED")!=1) throw conflict();
+        returnOne(id);
+        return false;
+    }
+
+    // 关场、允许回补的退款以及旧任务沿用原普通库存幂等归还。
+    public void returnOne(String id) {
+        var ticket=db.ticket(id);
+        if (ticket==null || !"REQUESTED".equals(ticket.releaseState())) return;
+        var row=load(ticket.activityId(),true);
+        var item=db.items(row.id()).stream().filter(i -> i.productId()==ticket.productId()).findFirst().orElseThrow();
+        var no=enqueue(row.id(),new Batch("RETURN",row.allocationNo(),
+            List.of(new Line(item.productId(),1,item.seckillPrice()))));
+        if (db.queueReturn(id,no)!=1 || db.pendingOne(row.id(),item.productId())!=1) throw conflict();
+    }
+
     public Task claim(String no) { return db.claim(no)==1 ? db.task(no) : null; }
 
     public String confirm(Task task, Batch batch, Result result) {
@@ -230,6 +275,7 @@ public class ActivityStore {
             db.state(row.id(),clock.isBefore(row.startTime()) ? SCHEDULED : ONGOING,row.allocationNo(),null);
             events.publishEvent(new Changed(row.id(),true,!clock.isBefore(row.startTime())));
         } else {
+            db.released(task.businessNo());
             for (var line : batch.lines()) {
                 if (db.returned(row.id(),line.productId(),line.quantity()) != 1) throw conflict();
             }

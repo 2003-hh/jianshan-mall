@@ -58,7 +58,7 @@
   </update>
   <update id="moveToPending">
     UPDATE seckill_activity_item SET pending_return_stock=pending_return_stock+#{quantity},
-      available_stock=0,version=version+1 WHERE activity_id=#{id} AND product_id=#{productId} AND available_stock>=#{quantity}
+      available_stock=available_stock-#{quantity},version=version+1 WHERE activity_id=#{id} AND product_id=#{productId} AND available_stock>=#{quantity}
   </update>
   <update id="returned">
     UPDATE seckill_activity_item SET pending_return_stock=pending_return_stock-#{quantity},
@@ -106,7 +106,7 @@
     SELECT a.status,a.start_time,a.end_time,
       CASE WHEN t.business_no IS NOT NULL THEN 1 ELSE 0 END AS allocated,
       i.product_id,CASE WHEN p.active=b'1' AND p.deleted_at IS NULL THEN 1 ELSE 0 END AS sellable,
-      i.total_stock,i.available_stock,i.limit_per_user
+      i.total_stock,i.available_stock,i.limit_per_user,p.code,p.name,p.image_url,i.seckill_price,a.payment_timeout_minutes
     FROM seckill_activity a
     LEFT JOIN seckill_stock_transfer t ON t.business_no=a.allocation_no AND t.activity_id=a.id
       AND t.direction='ALLOCATE' AND t.status='SUCCESS'
@@ -114,4 +114,54 @@
     LEFT JOIN product p ON p.id=i.product_id
     WHERE a.id=#{activityId} FOR SHARE OF a
   </select>
+  <insert id="stage">
+    INSERT INTO seckill_order(record_id,activity_id,product_id,user_id,snapshot)
+    VALUES(#{id},#{activity},#{product},#{user},#{snapshot}) ON DUPLICATE KEY UPDATE record_id=record_id
+  </insert>
+  <select id="ticket" flushCache="true" resultType="com.teachdemo.seckill.repository.ActivityRepository$Ticket">
+    SELECT activity_id,product_id,user_id,status,order_no,release_state,attempts,release_reason FROM seckill_order WHERE record_id=#{id}
+  </select>
+  <select id="releases" resultType="string">
+    SELECT record_id FROM seckill_order WHERE release_state='REQUESTED' LIMIT 30
+  </select>
+  <update id="queueReturn">
+    UPDATE seckill_order SET release_state='QUEUED',return_no=#{no} WHERE record_id=#{id} AND release_state='REQUESTED'
+  </update>
+  <update id="pendingOne">
+    UPDATE seckill_activity_item SET pending_return_stock=pending_return_stock+1,version=version+1
+    WHERE activity_id=#{activity} AND product_id=#{product}
+      AND available_stock+pending_return_stock+returned_stock &lt; total_stock
+  </update>
+  <update id="released">
+    UPDATE seckill_order SET release_state='DONE' WHERE return_no=#{no} AND release_state='QUEUED'
+  </update>
+  <select id="cooldown" resultType="java.time.LocalDateTime">
+    SELECT MAX(cooldown_until) FROM seckill_order
+    WHERE activity_id=#{activity} AND product_id=#{product} AND user_id=#{user} AND cooldown_until>UTC_TIMESTAMP(6)
+  </select>
+  <select id="dueReturns" resultType="com.teachdemo.seckill.repository.ActivityRepository$Due">
+    SELECT record_id,release_due_at FROM seckill_order WHERE release_state IN ('DUE','SYNC')
+      AND (retry_at IS NULL OR retry_at&lt;=UTC_TIMESTAMP(6))
+    ORDER BY release_due_at,record_id LIMIT 64
+  </select>
+  <select id="ready" resultType="boolean">
+    SELECT COUNT(*) FROM seckill_order WHERE record_id=#{id} AND release_due_at&lt;=UTC_TIMESTAMP(6)
+      AND (retry_at IS NULL OR retry_at&lt;=UTC_TIMESTAMP(6))
+  </select>
+  <update id="postpone">
+    UPDATE seckill_order SET retry_at=DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 5 SECOND)
+    WHERE record_id=#{id} AND release_state IN ('DUE','SYNC')
+  </update>
+  <update id="expedite">
+    UPDATE seckill_order SET release_due_at=UTC_TIMESTAMP(6)
+    WHERE activity_id=#{activity} AND release_state='DUE' AND release_due_at>UTC_TIMESTAMP(6)
+  </update>
+  <update id="restoreQuota">
+    UPDATE seckill_activity_item SET available_stock=available_stock+1,version=version+1
+    WHERE activity_id=#{activity} AND product_id=#{product}
+      AND available_stock+pending_return_stock+returned_stock &lt; total_stock
+  </update>
+  <update id="transition">
+    UPDATE seckill_order SET release_state=#{after},retry_at=NULL WHERE record_id=#{id} AND release_state=#{before}
+  </update>
 </mapper>

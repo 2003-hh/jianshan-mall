@@ -1,0 +1,11 @@
+services:
+  rabbit:
+    image: rabbitmq:4-management
+    ports: ["127.0.0.1:5686:5672", "127.0.0.1:15686:15672"]
+    environment:
+      RABBITMQ_DEFAULT_USER: ${MALL_RABBIT_USER:-mall}
+      RABBITMQ_DEFAULT_PASS: ${MALL_RABBIT_PASSWORD:?set MALL_RABBIT_PASSWORD}
+    volumes: ["rabbit-data:/var/lib/rabbitmq"]
+    hostname: mall-rabbit
+volumes:
+  rabbit-data:

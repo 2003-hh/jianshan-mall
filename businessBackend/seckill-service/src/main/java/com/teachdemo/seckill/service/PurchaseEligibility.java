@@ -2,7 +2,10 @@ package com.teachdemo.seckill.service;
 
 import com.teachdemo.seckill.repository.ActivityRepository;
 import com.teachdemo.seckill.repository.ActivityRepository.Eligibility;
+import com.teachdemo.seckill.integration.InternalClient.Address;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import org.redisson.api.RScript;
@@ -34,25 +37,34 @@ public class PurchaseEligibility {
     private final ActivityRepository activities;
     private final RedissonClient redis;
     private final ReservationStock stock;
+    private final ObjectMapper json;
+    record Snapshot(Address address,String code,String name,String imageUrl,String price,int minutes) {}
     private final int capacity;
     private final double rate;
 
-    PurchaseEligibility(ActivityRepository activities, RedissonClient redis, ReservationStock stock,
+    PurchaseEligibility(ActivityRepository activities, RedissonClient redis, ReservationStock stock,ObjectMapper json,
                         @Value("${seckill.user-limit.capacity}") int capacity,
                         @Value("${seckill.user-limit.rate}") double rate) {
         if (capacity < 1 || !Double.isFinite(rate) || rate <= 0) throw new IllegalArgumentException("Invalid account limit");
         this.activities = activities;
         this.redis = redis;
         this.stock = stock;
+        this.json=json;
         this.capacity = capacity;
         this.rate = rate;
     }
 
-    public record Result(String status,String recordId,Integer progressPercent,boolean soldOut) {}
+    public record Result(String status,String recordId,String orderNo,Integer progressPercent,boolean soldOut,
+                         Instant cooldownUntil,Instant serverTime) {
+        Result(String status,String recordId,String orderNo,Integer progress,boolean soldOut) {
+            this(status,recordId,orderNo,progress,soldOut,null,Instant.now());
+        }
+    }
 
     private Result result(List<String> values) {
         String value=values.get(0);
         switch (value) {
+            case "COOLDOWN" -> throw denied("PURCHASE_COOLDOWN","本场该商品正在冷却，请稍后再试");
             case "EMPTY" -> throw denied("SOLD_OUT","商品已抢光");
             case "ENDED" -> throw denied("ACTIVITY_ENDED","活动已结束");
             case "EARLY" -> throw denied("ACTIVITY_NOT_STARTED","活动尚未开始");
@@ -63,32 +75,54 @@ public class PurchaseEligibility {
             long left=Long.parseLong(values.get(1)), total=Long.parseLong(values.get(2));
             if (total>0 && left<=total) progress=(int)(100*(total-left)/total);
         }
-        if ("NONE".equals(value)) return new Result("NONE",null,progress,Integer.valueOf(100).equals(progress));
+        if ("NONE".equals(value)) return new Result("NONE",null,null,progress,Integer.valueOf(100).equals(progress));
         String[] parts=value.split(":");
-        if (parts.length!=3 || !"PENDING".equals(parts[0])) throw unavailable();
-        return new Result("PENDING",parts[1],progress,Integer.valueOf(100).equals(progress));
+        if (parts.length!=3 || !List.of("PENDING","CREATED","FAILED").contains(parts[0])) throw unavailable();
+        return new Result(parts[0],parts[1],"CREATED".equals(parts[0]) ? parts[2] : null,progress,Integer.valueOf(100).equals(progress));
     }
 
     public Result query(String user,long activityId,long productId) {
         try {
-            return result(stock.lookup(ReservationStock.key(activityId,productId),user));
-        } catch (RedisException ex) { throw unavailable(); }
+            String key=ReservationStock.key(activityId,productId);
+            var current=result(stock.lookup(key,user));
+            var until=activities.cooldown(activityId,productId,user);
+            if (until!=null) {
+                Instant deadline=until.toInstant(ZoneOffset.UTC);
+                stock.cool(key,user,deadline);
+                return new Result("COOLDOWN",null,null,current.progressPercent(),current.soldOut(),deadline,Instant.now());
+            }
+            if ("NONE".equals(current.status())) return current;
+            // 交易事务可能已提交，但索引任务尚未回写 Redis。
+            var ticket=activities.ticket(current.recordId());
+            if (ticket!=null && "DONE".equals(ticket.releaseState()) && ticket.releaseReason()!=null
+                    && !"REFUND".equals(ticket.releaseReason()) && user.equals(ticket.userId())
+                    && ticket.activityId()==activityId && ticket.productId()==productId)
+                return new Result("NONE",null,null,current.progressPercent(),current.soldOut());
+            if (ticket!=null && ticket.activityId()==activityId && ticket.productId()==productId
+                    && user.equals(ticket.userId()) && List.of("CREATED","FAILED").contains(ticket.status()))
+                return new Result(ticket.status(),current.recordId(),ticket.orderNo(),current.progressPercent(),current.soldOut());
+            return current;
+        } catch (RedisException | DataAccessException ex) { throw unavailable(); }
     }
 
     // 活动共享锁允许不同买家并行，关场排他锁必须等已进入的请求完成。
     @org.springframework.transaction.annotation.Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
-    public Result purchase(String user,long activityId,long productId) {
+    public Result purchase(String user,long activityId,long productId,Address address) {
         try {
             takeQuota(user);
             var row=activities.eligibility(activityId,productId);
             var prior=query(user,activityId,productId);
-            if ("PENDING".equals(prior.status())) return prior;
+            if ("COOLDOWN".equals(prior.status()))
+                throw denied("PURCHASE_COOLDOWN","本场该商品正在冷却，请稍后再试");
+            if (!"NONE".equals(prior.status())) return prior;
             checkActivity(row);
             checkProduct(row);
-            if (!row.quota().equals(row.available())) throw unavailable();
+            if (address==null || !address.primary()) throw denied("DEFAULT_ADDRESS_REQUIRED","请先设置默认收货地址");
+            String snapshot=json.writeValueAsString(new Snapshot(address,row.code(),row.name(),row.imageUrl(),
+                row.price().toPlainString(),row.minutes()));
             return result(stock.reserve(ReservationStock.key(activityId,productId),user,row.quota(),
-                row.startTime().toInstant(ZoneOffset.UTC),row.endTime().toInstant(ZoneOffset.UTC),row.purchaseLimit()));
-        } catch (RedisException | DataAccessException ex) {
+                row.startTime().toInstant(ZoneOffset.UTC),row.endTime().toInstant(ZoneOffset.UTC),row.purchaseLimit(),snapshot));
+        } catch (RedisException | DataAccessException | com.fasterxml.jackson.core.JsonProcessingException ex) {
             throw unavailable();
         }
     }

@@ -18,6 +18,20 @@ class OrderStore {
     }
 
     @Transactional
+    public boolean expire(String number) {
+        if (orders.beginClose(number,"PAYMENT_EXPIRED",true)!=1) return false;
+        if ("SECKILL".equals(orders.byNumber(number).source())) orders.closeSeckill(number);
+        return true;
+    }
+
+    @Transactional
+    public void recoverClose(String number) {
+        var order=orders.lockByNumber(number);
+        if (order!=null && "CLOSING".equals(order.status()) && "SECKILL".equals(order.source()))
+            orders.closeSeckill(number);
+    }
+
+    @Transactional
     public OrderRow create(NewOrder data) {
         orders.insert(data);
         OrderRow order = orders.byNumber(data.orderNo());

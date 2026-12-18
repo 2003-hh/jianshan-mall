@@ -114,7 +114,7 @@ public class DisplayService {
 
     static Integer remaining(Balance b, String status, String cached) {
         // 归还只是未使用配额换了存放位置。不能按可售量归零推断全部抢完。
-        if ("ENDED".equals(status) && b.available()==0) return b.pending()+b.returned();
+        if ("ENDED".equals(status) && cached==null && b.available()==0) return b.pending()+b.returned();
         if (cached == null) return "SCHEDULED".equals(status) ? b.available() : null;
         try {
             int value = Integer.parseInt(cached);

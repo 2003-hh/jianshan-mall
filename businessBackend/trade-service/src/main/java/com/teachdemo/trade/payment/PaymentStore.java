@@ -90,6 +90,8 @@ class PaymentStore {
             // 在同一把订单锁内抢占关闭，避免退出事务后首次发起支付插队。
             if ("PENDING_PAYMENT".equals(order.status()) && orders.beginClose(number, "USER_CANCELLED", false) != 1)
                 throw cancelConflict();
+            if ("SECKILL".equals(order.source()) && "PENDING_PAYMENT".equals(order.status()))
+                orders.closeSeckill(number);
             return false;
         }
         if ("CANCELLED".equals(order.status()) || "CLOSING".equals(order.status())) return true;
@@ -188,6 +190,7 @@ class PaymentStore {
             // 两表必须一起提交。释放任务只能在提交之后看到 CLOSING。
             if (payments.closed(latest.id(), claimed.queryCount(), missing ? null : result.tradeNo()) != 1
                 || payments.closing(order.id()) != 1) throw new IllegalStateException("Close conflict");
+            if ("SECKILL".equals(order.source())) orders.closeSeckill(order.orderNo());
             return false;
         }
 

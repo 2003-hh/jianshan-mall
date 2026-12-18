@@ -17,7 +17,8 @@ import org.springframework.web.client.RestClientException;
 
 @Component
 public class InternalClient {
-    public record Session(String userId, String roleCode) {}
+    public record Address(long id,String name,String phone,String region,String street,boolean primary) {}
+    public record Session(String userId, String roleCode, Address address) {}
     private final RestClient http;
     private final String sessionUrl, stockUrl, sessionToken, stockToken;
     @Value("${seckill.product-url}")
@@ -58,7 +59,7 @@ public class InternalClient {
 
     private Session session(String cookie, boolean write, String csrf) {
         try {
-            var req = http.method(write ? HttpMethod.POST : HttpMethod.GET).uri(sessionUrl)
+            var req = http.method(write ? HttpMethod.POST : HttpMethod.GET).uri(write ? sessionUrl+"?includeAddress=true" : sessionUrl)
                 .header("Cookie","MALL_SESSION=" + cookie).header("X-Trade-Internal-Token",sessionToken);
             if (write && csrf != null) req.header("X-CSRF-TOKEN",csrf);
             return req.exchange((request,response) -> {

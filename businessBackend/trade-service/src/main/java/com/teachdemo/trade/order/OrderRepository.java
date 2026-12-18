@@ -10,6 +10,22 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface OrderRepository {
+    record Ticket(String id,long activity,long product,String user,String snapshot,String status) {}
+    Ticket lockTicket(String id);
+    int consumeQuota(Ticket ticket);
+    void created(String id,String number);
+    void failed(String id);
+    void retryTicket(String id);
+    int changeAddress(String number,String user,com.teachdemo.trade.cart.TradeData.Address address);
+    int scheduleRelease(String number);
+    // 调用方持有订单锁。只有原有安全关单条件通过，才能登记回补和冷却。
+    default void closeSeckill(String number) {
+        if (finishClose(number)!=1) return;
+        if (scheduleRelease(number)!=1 && !returned(number))
+            throw new IllegalStateException("Missing or already queued seckill ticket");
+    }
+    void requestReturn(String number);
+    boolean returned(String number);
     OrderRow byNumber(@Param("orderNo") String orderNo);
     OrderRow lockByNumber(@Param("orderNo") String orderNo);
     int startPayment(@Param("id") long id);

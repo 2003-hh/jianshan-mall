@@ -43,6 +43,15 @@ class OrderController {
         return ok(orders.detail(user, orderNo));
     }
 
+    record ChangeAddress(Long addressId) {}
+
+    @PutMapping(MALL + "/{orderNo}/address")
+    ApiResponse<View> address(@AuthenticationPrincipal String user,@PathVariable String orderNo,
+                              @RequestBody ChangeAddress input,HttpServletRequest request) {
+        orders.changeAddress(user,orderNo,input.addressId(),request);
+        return ok(orders.detail(user,orderNo));
+    }
+
     @PostMapping(MALL + "/{orderNo}/cancel")
     ResponseEntity<ApiResponse<View>> cancel(@AuthenticationPrincipal String user, @PathVariable String orderNo) {
         var row = payments.cancel(user, orderNo);

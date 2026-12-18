@@ -81,7 +81,7 @@
     INSERT INTO order_header (order_no,user_id,status,payment_status,source,idempotency_key,request_digest,
       subtotal,freight,total_amount,address_id,recipient_name,recipient_phone,recipient_region,recipient_street,
       customer_name,created_at,updated_at,cancel_allowed,next_action_at,after_sale_window_seconds)
-    VALUES (#{order.orderNo},#{order.userId},'CREATING','UNPAID',#{order.quote.mode},#{order.key},#{order.digest},
+    VALUES (#{order.orderNo},#{order.userId},'CREATING','UNPAID',<choose><when test="order.key == null">'SECKILL'</when><otherwise>#{order.quote.mode}</otherwise></choose>,#{order.key},#{order.digest},
       #{order.quote.subtotal},#{order.quote.freight},#{order.quote.payable},#{order.quote.address.id},
       #{order.quote.address.name},#{order.quote.address.phone},#{order.quote.address.region},#{order.quote.address.street},
       #{order.quote.address.name},UTC_TIMESTAMP(6),UTC_TIMESTAMP(6),b'0',DATE_ADD(UTC_TIMESTAMP(6),INTERVAL 10 SECOND),
@@ -146,4 +146,48 @@
     WHERE order_no=#{orderNo} AND status=#{status} AND <include refid="releaseGuard"/>
       AND next_action_at &lt;= UTC_TIMESTAMP(6)
   </update>
+  <select id="lockTicket" resultType="com.teachdemo.trade.order.OrderRepository$Ticket">
+    SELECT record_id,activity_id,product_id,user_id,snapshot,status FROM seckill_order WHERE record_id=#{id} FOR UPDATE
+  </select>
+  <update id="consumeQuota">
+    UPDATE seckill_activity_item SET available_stock=available_stock-1,version=version+1
+    WHERE activity_id=#{activity} AND product_id=#{product} AND available_stock>0
+  </update>
+  <update id="created">
+    UPDATE seckill_order SET status='CREATED',order_no=#{number} WHERE record_id=#{id} AND status='PENDING'
+  </update>
+  <update id="failed">
+    UPDATE seckill_order SET status='FAILED',release_state='DUE',release_reason='CREATE_FAILED',release_due_at=UTC_TIMESTAMP(6) WHERE record_id=#{id} AND status='PENDING'
+  </update>
+  <update id="retryTicket">
+    UPDATE seckill_order SET status=IF(attempts>=2,'REVIEW','PENDING'),attempts=attempts+1
+    WHERE record_id=#{id} AND status='PENDING'
+  </update>
+  <update id="changeAddress">
+    UPDATE order_header SET address_id=#{address.id},recipient_name=#{address.name},customer_name=#{address.name},
+      recipient_phone=#{address.phone},recipient_region=#{address.region},recipient_street=#{address.street},
+      updated_at=UTC_TIMESTAMP(6),version=version+1
+    WHERE order_no=#{number} AND user_id=#{user} AND source='SECKILL' AND status='PENDING_PAYMENT'
+      AND payment_status='UNPAID' AND payment_started_at IS NULL AND close_reason IS NULL AND expires_at>UTC_TIMESTAMP(6)
+  </update>
+  <update id="scheduleRelease">
+    UPDATE seckill_order s JOIN order_header o ON o.order_no=s.order_no
+      JOIN seckill_activity a ON a.id=s.activity_id
+    SET s.release_state='DUE',s.release_reason=o.close_reason,
+        s.cooldown_until=DATE_ADD(o.cancelled_at,INTERVAL 30 MINUTE),
+        s.release_due_at=IF(a.status IN ('ENDED','CANCELLED'),o.cancelled_at,
+          GREATEST(o.cancelled_at,LEAST(DATE_ADD(o.cancelled_at,INTERVAL 2 MINUTE),
+            DATE_SUB(a.end_time,INTERVAL 1 MINUTE))))
+    WHERE s.order_no=#{number} AND s.status='CREATED' AND s.release_state IS NULL
+      AND o.source='SECKILL' AND o.status='CANCELLED' AND o.payment_status='UNPAID'
+      AND o.close_reason IN ('USER_CANCELLED','PAYMENT_EXPIRED')
+  </update>
+  <update id="requestReturn">
+    UPDATE seckill_order SET release_state='REQUESTED',release_reason='REFUND'
+    WHERE order_no=#{number} AND status='CREATED' AND release_state IS NULL
+      AND EXISTS (SELECT 1 FROM order_header WHERE order_no=#{number} AND source='SECKILL' AND status='REFUNDED')
+  </update>
+  <select id="returned" resultType="boolean">
+    SELECT COUNT(*) FROM seckill_order WHERE order_no=#{number} AND release_state='DONE'
+  </select>
 </mapper>

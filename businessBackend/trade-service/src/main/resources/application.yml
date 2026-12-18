@@ -2,6 +2,19 @@ server:
   address: ${APP_BIND_ADDRESS:127.0.0.1}
   port: ${TRADE_SERVER_PORT:8085}
 spring:
+  rabbitmq:
+    host: ${MALL_RABBIT_HOST:127.0.0.1}
+    port: ${MALL_RABBIT_PORT:5686}
+    username: ${MALL_RABBIT_USER:mall}
+    password: ${MALL_RABBIT_PASSWORD:}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        prefetch: 4
   application:
     name: trade-service
   config:

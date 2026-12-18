@@ -24,7 +24,7 @@ public final class OrderData {
                        String shipmentStage, String trackingNo, Instant shippedAt, Instant signedAt,
                        Instant receiptDueAt, Instant receiptConfirmedAt, String receiptSource,
                        boolean canShip, boolean canConfirmReceipt, boolean canRequestRefund, Instant afterSaleDeadlineAt,
-                       boolean receiptAutoPaused) {}
+                       boolean receiptAutoPaused,boolean seckill) {}
     public record Page(List<View> items, long total, int page, int size) {}
     public record Submission(OrderRow order, boolean created) {}
 }

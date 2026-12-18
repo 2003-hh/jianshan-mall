@@ -62,6 +62,7 @@ class SeckillSecurity {
                         json.writeValue(response.getWriter(), ApiResponse.error(ex.code, ex.getMessage()));
                         return;
                     }
+                    request.setAttribute("defaultAddress",session.address());
                     var context = SecurityContextHolder.createEmptyContext();
                     context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                         session.userId(), null, AuthorityUtils.createAuthorityList(

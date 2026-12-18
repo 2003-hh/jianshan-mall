@@ -69,6 +69,14 @@ public class RefundExecution {
 
     @Transactional(readOnly = true)
     // 读取已退款订单的原商品明细，供商品服务按单回补。
+    public Boolean seckillReturn(String number) {
+        var order=orders.byNumber(number);
+        if (order==null || !REFUNDED.equals(order.status())) return false;
+        if (!"SECKILL".equals(order.source())) return null;
+        orders.requestReturn(number);
+        return orders.returned(number);
+    }
+
     public List<StockLine> stockLines(String orderNo) {
         var order = orders.byNumber(orderNo);
         if (order == null || !REFUNDED.equals(order.status())) return List.of();
