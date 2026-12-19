@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import SeckillManager from './SeckillManager.vue'
+import SupportSession from './SupportSession.vue'
 import SupportDesk from './SupportDesk.vue'
 import RefundManager from './RefundManager.vue'
 import OrderManager from './OrderManager.vue'
@@ -289,23 +290,27 @@ function money(price) {
       <nav aria-label="工作台">
         <span class="nav-label">日常经营</span>
         <a href="#products" :aria-current="currentPage === 'products' ? 'page' : undefined"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5M12 12v9M8 5.2l8 4.5"/></svg>商品管理</a>
-        <a href="#categories" :aria-current="currentPage === 'categories' ? 'page' : undefined">商品分类</a>
-        <a href="#orders" :aria-current="currentPage === 'orders' ? 'page' : undefined">订单管理</a>
-        <a href="#refunds" :aria-current="currentPage === 'refunds' ? 'page' : undefined">退款审核</a>
-        <a href="#support" :aria-current="currentPage === 'support' ? 'page' : undefined">客服消息</a>
-        <span class="nav-label marketing-label">营销管理</span>
-        <a href="#seckill" :aria-current="currentPage === 'seckill' ? 'page' : undefined">秒杀管理</a>
+        <a href="#categories" :aria-current="currentPage === 'categories' ? 'page' : undefined"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><circle cx="17.5" cy="17.5" r="3.5"/></svg>商品分类</a>
+        <a href="#orders" :aria-current="currentPage === 'orders' ? 'page' : undefined"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="5" rx="1.5"/><path d="M9 12h6m-6 5h4"/></svg>订单管理</a>
+        <a href="#refunds" :aria-current="currentPage === 'refunds' ? 'page' : undefined"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6M10 8l3 4 3-4m-6 5h6m-6 3h6m-3-4v6"/></svg>退款审核</a>
+        <span class="nav-label">客户服务</span>
+        <a href="#support" :aria-current="currentPage === 'support' ? 'page' : undefined"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v-3a9 9 0 0 1 18 0v5a5 5 0 0 1-5 5h-3"/><rect x="3" y="11" width="4" height="7" rx="2"/><rect x="17" y="11" width="4" height="7" rx="2"/><path d="M9 13q3 3 6 0"/></svg>客服消息</a>
+        <span class="nav-label">营销管理</span>
+        <a href="#seckill" :aria-current="currentPage === 'seckill' ? 'page' : undefined"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg>秒杀管理</a>
       </nav>
       
     </aside>
     <main>
       <header class="topline"><span>工作台 <b>/</b> {{ sectionNames[currentPage] }}</span><button type="button" :disabled="busy" @click="logout">退出登录</button></header>
-      <SupportDesk v-if="currentPage === 'support'" :user-id="user.userId" @access-error="onCategoryError" />
-      <RefundManager v-else-if="currentPage === 'refunds'" @access-error="onCategoryError" />
+      <SupportSession :key="user.userId" v-slot="{ connection, revision }">
+        <SupportDesk v-if="currentPage === 'support'" :user-id="user.userId" :connection="connection"
+          :revision="revision" @access-error="onCategoryError" />
+      </SupportSession>
+      <RefundManager v-if="currentPage === 'refunds'" @access-error="onCategoryError" />
       <OrderManager v-else-if="currentPage === 'orders'" @access-error="onCategoryError" />
       <SeckillManager v-else-if="currentPage === 'seckill'" @access-error="onCategoryError" />
       <CategoryManager v-else-if="currentPage === 'categories'" @access-error="onCategoryError" />
-      <div v-else class="workspace">
+      <div v-else-if="currentPage === 'products'" class="workspace">
         <div class="page-head">
           <div><h1>商品管理</h1><p>维护商品资料、在售状态和实物库存。</p></div>
           <button class="primary add" type="button" @click="open('create')"><span aria-hidden="true">＋</span> 新建商品</button>

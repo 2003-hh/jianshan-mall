@@ -1,9 +1,10 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useStore } from './store.js'
 import { mallError } from './mallApi.js'
 import { useConversationHistory, useSupportEvents } from './supportSync.js'
-import { localTime } from './refundUi.js'
+import { localTime, refundLabel } from './refundUi.js'
+import { orderStatuses } from './orderApi.js'
 
 const props = defineProps({ orderNo: String, requestId: String })
 const store = useStore()
@@ -14,7 +15,68 @@ const conversation = ref(null)
 const queue = ref(null)
 const loading = ref(true)
 const draft = ref('')
-const includeCard = ref(!!(props.orderNo || props.requestId))
+const input = ref(null)
+const transcript = ref(null)
+
+function resizeInput() {
+  const field = input.value
+  const log = transcript.value
+  if (!field || !log) return
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 4
+  field.style.height = 'auto'
+  field.style.height = field.scrollHeight + 'px'
+  if (atBottom) log.scrollTop = log.scrollHeight
+}
+watch(draft, resizeInput, { flush: 'post' })
+watch(input, (field, _, cleanup) => {
+  if (!field) return
+  let width
+  const observer = new ResizeObserver(([entry]) => {
+    if (width === entry.contentRect.width) return
+    width = entry.contentRect.width
+    resizeInput()
+  })
+  observer.observe(field)
+  cleanup(() => observer.disconnect())
+})
+watch(() => messages.value.at(-1)?.seq, () => {
+  const log = transcript.value
+  if (log) log.scrollTop = log.scrollHeight
+}, { flush: 'post' })
+const card = ref(props.requestId ? { afterSaleRequestId: props.requestId }
+  : props.orderNo ? { orderNo: props.orderNo } : null)
+const picker = ref(null)
+const sales = ref(!!props.requestId)
+const page = ref(1)
+const records = ref(null)
+const pickerError = ref('')
+let generation = 0
+
+async function loadCards(afterSale, number = 1) {
+  const current = ++generation
+  sales.value = afterSale
+  page.value = number
+  records.value = null
+  pickerError.value = ''
+  try {
+    const path = afterSale ? '/after-sales' : '/orders'
+    const result = await store.privateRequest(path + '?size=10&page=' + number)
+    if (current === generation) records.value = result
+  } catch (failure) {
+    if (current === generation) pickerError.value = mallError(failure, '加载失败，请重试。')
+  }
+}
+
+function showCards() {
+  picker.value.showModal()
+  void loadCards(card.value ? !!card.value.afterSaleRequestId : sales.value)
+}
+
+function choose(row) {
+  card.value = sales.value ? { afterSaleRequestId: row.requestId } : { orderNo: row.orderNo }
+  picker.value.close()
+  input.value.focus({ preventScroll: true })
+}
 const sending = ref(false)
 const error = ref('')
 let active = true
@@ -25,13 +87,48 @@ let readSeq = 0
 const id = computed(() => conversation.value?.id)
 const flow = computed(() => queue.value?.status || conversation.value?.status)
 
+const seconds = ref(null)
+const countdown = computed(() => [Math.floor(seconds.value / 60), seconds.value % 60]
+  .map(value => String(value).padStart(2, '0')).join(':'))
+let clock
+let checkedDeadline
+
+function calibrate(state) {
+  clearInterval(clock)
+  seconds.value = null
+  const duration = Date.parse(state.autoEndAt) - Date.parse(state.serverTime)
+  if (state.status !== 'SERVING' || !Number.isFinite(duration)) {
+    checkedDeadline = null
+    return
+  }
+  const deadline = performance.now() + duration
+  function tick() {
+    seconds.value = Math.max(0, Math.ceil((deadline - performance.now()) / 1000))
+    if (seconds.value > 0) return
+    clearInterval(clock)
+    // 同一截止时间只主动复查一次，结束与否由服务端确认。
+    if (checkedDeadline !== state.autoEndAt) {
+      checkedDeadline = state.autoEndAt
+      void refresh()
+    }
+  }
+  clock = setInterval(tick, 1000)
+  tick()
+}
+
 async function refresh() {
   if (!active || !id.value) return
   if (refreshing) { refreshAgain = true; return }
   refreshing = true
   try {
     const base = '/conversations/' + id.value
-    const [state, newest] = await Promise.all([request(base + '/queue-status'), history.read(id.value)])
+    const [state, newest] = await Promise.all([
+      request(base + '/queue-status').then(state => {
+        if (active) calibrate(state)
+        return state
+      }),
+      history.read(id.value),
+    ])
     if (!active) return
     queue.value = state
     if (newest && Number(newest) > readSeq) {
@@ -61,17 +158,23 @@ async function open() {
 
 const connection = useSupportEvents('/api/mall/support/ws', refresh)
 onMounted(open)
-onBeforeUnmount(() => { active = false; history.reset() })
+onBeforeUnmount(() => { active = false; clearInterval(clock); history.reset() })
 
 async function previous() {
   try { await history.read(id.value, true) }
   catch (failure) { if (active) error.value = mallError(failure, '暂时无法读取更早的消息。') }
 }
 
+function handleEnter(event) {
+  if (event.shiftKey || event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  if (!event.repeat) void send()
+}
+
 async function send() {
   const body = draft.value.trim()
-  if (!body || sending.value || !id.value) return
-  const data = { body, orderNo: includeCard.value ? props.orderNo : undefined, afterSaleRequestId: includeCard.value ? props.requestId : undefined }
+  if ((!body && !card.value) || sending.value || !id.value) return
+  const data = { body, ...card.value }
   const signature = JSON.stringify(data)
   if (pending?.signature !== signature) pending = { signature, clientMessageId: crypto.randomUUID() }
   sending.value = true
@@ -80,7 +183,7 @@ async function send() {
     await request('/conversations/' + id.value + '/messages', 'POST', { ...data, clientMessageId: pending.clientMessageId })
     if (!active) return
     draft.value = ''
-    includeCard.value = false
+    card.value = null
     pending = null
     await refresh()
   } catch (failure) {
@@ -100,23 +203,39 @@ async function cancelQueue() {
 
 <template>
   <section class="panel stack buyer-support" aria-label="人工客服会话">
-    <div class="between"><h2>人工客服</h2><small>{{ connection === 'online' ? '实时连接' : '重连中 · 消息仍可发送' }}</small></div>
+    <header class="chat-head">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 14v-3a9 9 0 0 1 18 0v5a5 5 0 0 1-5 5h-3"/>
+        <rect x="3" y="11" width="4" height="7" rx="2"/><rect x="17" y="11" width="4" height="7" rx="2"/>
+        <path d="M9 13q3 3 6 0"/>
+      </svg>
+      <h2>见山客服</h2>
+      <small :class="{ connected: connection === 'online' }">{{ connection === 'online' ? '实时连接' : '重连中 · 仍可发送' }}</small>
+    </header>
     <p v-if="loading" role="status">正在打开会话…</p>
     <div v-if="error" role="alert">{{ error }} <button type="button" class="btn outline" @click="id ? refresh() : open()">重试同步</button></div>
     <template v-if="id">
-      <div v-if="flow === 'WAITING'" class="panel tinted" role="status">
-        <p>{{ queue?.servingSeatCount ?? 0 }} 名客服正在接待，{{ queue?.waitingCount ?? 0 }} 人排队。</p>
-        <p v-if="queue?.position">{{ queue.position === 1 ? '你是下一位' : '你排第 ' + queue.position + ' 位' }}，前方 {{ queue.peopleAhead ?? 0 }} 人。</p>
-        <p v-if="!queue?.onlineSeatCount">已留言，等待客服上线。</p>
+      <div v-if="flow === 'WAITING'" class="status waiting" role="status">
+        <div>
+          <strong>{{ queue?.position === 1 ? '你是下一位' : queue?.position ? '排在第 ' + queue.position + ' 位，前方 ' + queue.peopleAhead + ' 人' : '正在排队' }}</strong>
+          <small>{{ queue?.servingSeatCount ?? 0 }} 名客服接待中 · {{ queue?.waitingCount ?? 0 }} 人排队<span v-if="queue?.onlineSeatCount === 0"> · 暂无客服可接入</span></small>
+        </div>
         <button type="button" class="text-button" :disabled="sending" @click="cancelQueue">取消排队</button>
       </div>
-      <p v-else-if="flow === 'SERVING'" role="status">{{ queue?.ownerName || conversation?.ownerName || '客服' }}正在为你服务。</p>
-      <p v-else>发送消息即可开始咨询，也可以继续查看历史消息。</p>
+      <div v-else-if="flow === 'SERVING'" class="status">
+        <p>{{ queue?.ownerName || conversation?.ownerName || '客服' }}正在为你服务。</p>
+        <small v-if="seconds > 0">若没有新问题，本次接待将在 <b class="countdown">{{ countdown }}</b> 后结束。</small>
+        <small v-else-if="seconds === 0">正在确认接待状态…</small>
+      </div>
+      <p v-else-if="flow === 'LEFT_MESSAGE'" class="status" role="status">已为你保留留言，客服回复后可在这里查看。继续发送消息可重新排队。</p>
+      <p class="status" v-else-if="flow === 'ENDED'" role="status">本次接待已结束，聊天记录已保留。发送消息可重新咨询。</p>
+      <p v-else class="status">发送消息即可开始咨询，也可以继续查看历史消息。</p>
       <button v-if="older" type="button" class="text-button" @click="previous">加载更早消息</button>
-      <ol class="buyer-messages" aria-label="聊天记录">
-        <li v-for="item in messages" :key="item.seq" :class="{ mine: item.senderRole === 'BUYER' }">
+      <div class="chat-body">
+      <ol ref="transcript" class="buyer-messages" aria-label="聊天记录">
+        <li v-for="item in messages" :key="item.seq" :class="{ mine: item.senderRole === 'BUYER', system: item.senderRole === 'SYSTEM' }">
           <small>{{ item.senderRole === 'BUYER' ? '我' : item.senderName || (item.senderRole === 'SYSTEM' ? '接待通知' : '客服') }} · {{ localTime(item.createdAt) }}</small>
-          <p>{{ item.body }}</p>
+          <p v-if="item.body">{{ item.body }}</p>
           <RouterLink v-if="item.orderCard" class="support-card" :to="{ name: 'order', params: { id: item.orderCard.orderNo } }">
             订单 {{ item.orderCard.orderNo }} <span v-if="item.orderCard.payable">· ¥{{ item.orderCard.payable }}</span> →
           </RouterLink>
@@ -125,20 +244,104 @@ async function cancelQueue() {
           </RouterLink>
         </li>
       </ol>
-      <form class="stack" @submit.prevent="send">
-        <label>消息<textarea v-model="draft" rows="3" maxlength="2000" placeholder="输入你想咨询的问题" :disabled="sending"></textarea></label>
-        <label v-if="orderNo || requestId"><input v-model="includeCard" type="checkbox" :disabled="sending"> 同时发送{{ requestId ? '售后' : '订单' }}卡片</label>
-        <button type="submit" class="btn" :disabled="sending || !draft.trim()">发送</button>
+      <form class="composer" @submit.prevent="send">
+        <textarea ref="input" aria-label="消息" v-model="draft" @keydown.enter="handleEnter" rows="1" maxlength="2000" placeholder="输入你想咨询的问题" :readonly="sending"></textarea>
+        <div class="attachment">
+          <span v-if="card">{{ card.orderNo ? '订单 ' + card.orderNo : '售后 ' + card.afterSaleRequestId }}</span>
+          <button type="button" :disabled="sending" @click="showCards">{{ card ? '更换' : '＋ 添加订单或售后卡片' }}</button>
+          <button v-if="card" type="button" :disabled="sending" @click="card = null">移除</button>
+        </div>
+        <button type="submit" class="btn" :disabled="sending || (!draft.trim() && !card)">发送 <span aria-hidden="true">↑</span></button>
       </form>
+      </div>
+      <dialog ref="picker" class="picker" aria-label="选择要发送的卡片">
+        <header>
+          <button :aria-pressed="!sales" @click="loadCards(false)">我的订单</button>
+          <button :aria-pressed="sales" @click="loadCards(true)">我的售后</button>
+          <button class="close-picker" @click="picker.close()">关闭</button>
+        </header>
+        <div class="choices">
+          <p v-if="pickerError" role="alert">{{ pickerError }} <button @click="loadCards(sales,page)">重试</button></p>
+          <p v-else-if="!records" role="status">正在加载…</p>
+          <p v-else-if="!records.items.length">暂无{{ sales ? '售后记录' : '订单' }}</p>
+          <template v-else>
+            <button v-for="row in records.items" :key="sales ? row.requestId : row.orderNo" @click="choose(row)">
+              <strong>{{ sales ? refundLabel(row.status) : orderStatuses[row.status] || row.status }} · ¥{{ sales ? row.amount : row.payable }}</strong>
+              <span v-if="sales">售后 {{ row.requestId }}</span>
+              <span v-else>{{ row.items?.[0]?.name || row.items?.[0]?.productName }} {{ localTime(row.createdAt) }}</span>
+              <small>订单 {{ row.orderNo }}</small>
+            </button>
+          </template>
+        </div>
+        <div v-if="page > 1 || records?.total > 10" class="pages">
+          <button :disabled="page === 1" @click="loadCards(sales,page-1)">上一页</button>
+          第 {{ page }} 页
+          <button :disabled="!records || page * 10 >= records.total" @click="loadCards(sales,page+1)">下一页</button>
+        </div>
+      </dialog>
     </template>
   </section>
 </template>
 
 <style scoped>
-.buyer-support{max-width:840px}
-.buyer-messages{display:grid;gap:12px;list-style:none;margin:0;padding:0}
-.buyer-messages li{width:min(90%,550px);padding:12px;background:#edf0e7}
-.buyer-messages li.mine{justify-self:end;background:#e2eadf}
-.buyer-messages p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
-.support-card{display:block;margin-top:6px;text-decoration:underline;overflow-wrap:anywhere}
+.buyer-support {
+  --pad: clamp(16px, 2vw, 28px);
+  padding:0;
+  gap:0;
+  border:1px solid var(--line);
+  border-radius:16px;
+  overflow:hidden;
+  box-shadow:0 6px 24px #213e3008;
+}
+.chat-head,.waiting { display:flex; align-items:center; gap:12px }
+.chat-head { padding:18px var(--pad); border-bottom:1px solid #e9ece5 }
+.chat-head svg { width:38px; height:38px; padding:8px; border-radius:50%; background:var(--ink); color:white; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round }
+.chat-head h2 { font:600 18px var(--sans) }
+.chat-head small { margin-left:auto; font-size:13px }
+.chat-head small::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:7px; background:#ad793c; vertical-align:2px }
+.chat-head .connected::before { background:#48855b }
+.status,.buyer-support>[role] { padding:12px var(--pad); font-size:14px; background:#eff3eb; overflow-wrap:anywhere }
+.waiting { justify-content:space-between }
+.waiting small { margin-left:16px; font-size:13px }
+.waiting button { flex:none; font-size:13px; text-decoration:underline; text-underline-offset:4px; padding:5px 0 }
+.countdown { font-variant-numeric:tabular-nums; color:var(--ink) }
+.buyer-support>.text-button { align-self:center; margin-top:14px }
+.chat-body { display:flex; flex-direction:column; height:clamp(360px,52dvh,620px) }
+.buyer-messages { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:20px; list-style:none; margin:0; padding:24px var(--pad) }
+.buyer-messages li { display:flex; flex-direction:column; align-items:flex-start; align-self:flex-start; gap:6px; max-width:76%; overflow-wrap:anywhere }
+.buyer-messages small { font-size:12px; color:#68776e }
+.buyer-messages p { white-space:pre-wrap; padding:10px 15px; border-radius:4px 15px 15px; background:#eff1ec; max-width:100% }
+.buyer-messages .mine { align-self:flex-end; align-items:flex-end }
+.mine p { background:var(--ink); color:white; border-radius:15px 4px 15px 15px }
+.buyer-messages .system { align-self:center; align-items:center; text-align:center; gap:2px }
+.system p { font-size:13px; background:none; padding:0; color:var(--sub) }
+.support-card { padding:10px 14px; border:1px solid var(--line); border-radius:10px; font-size:14px; max-width:100% }
+.composer { flex:none; margin:0 var(--pad) var(--pad); display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px; padding:12px; border:1px solid #cbd6cb; border-radius:13px; background:#fafbf8 }
+.composer:focus-within { border-color:#557864; box-shadow:0 0 0 3px #3655480c }
+.composer textarea { width:100%; min-height:40px; max-height:160px; line-height:24px; resize:none; overflow-y:auto; background:none; border:none; padding:8px 4px; outline:none }
+.attachment { grid-area:2/1/3/-1; display:flex; align-items:center; gap:8px; font-size:13px; overflow-wrap:anywhere }
+.attachment button,.picker button { flex:none; border:none; background:transparent; color:var(--ink); font:inherit; cursor:pointer; padding:5px }
+.attachment button:hover { text-decoration:underline }
+.picker { width:min(480px,94vw); max-height:80dvh; margin:auto; border:0; border-radius:16px; padding:16px; color:var(--ink); font-size:14px }
+.picker[open] { display:flex; flex-direction:column }
+.picker::backdrop { background:#12291f66 }
+.picker header,.picker .pages { display:flex; align-items:center; gap:8px }
+.picker .pages { justify-content:center; padding-top:10px }
+.picker .close-picker { margin-left:auto }
+.picker button { border-radius:8px; padding:9px }
+.picker button:hover,.picker button[aria-pressed=true] { background:#eaf0e7 }
+.picker button:disabled { opacity:.45; cursor:default }
+.choices { overflow:auto; margin-top:12px; border-top:1px solid var(--line) }
+.choices p { padding:22px 8px }
+.choices>button { display:grid; width:100%; text-align:left; gap:4px; overflow-wrap:anywhere; padding:13px 10px; border-bottom:1px solid var(--line) }
+.composer .btn { grid-area:1/2; gap:9px; border-radius:9px; min-height:40px; padding:7px 16px }
+@media(max-width:650px){
+  .waiting small { display:block; margin:3px 0 0 }
+  .chat-head { gap:7px; padding-block:14px }
+  .chat-head h2 { font-size:16px }
+  .chat-head small { font-size:12px }
+  .buyer-messages li { max-width:90% }
+  .composer { padding:8px; gap:6px }
+  .composer .btn { padding-inline:12px }
+}
 </style>
