@@ -165,7 +165,9 @@ CREATE TABLE shipment_event (
 
 CREATE TABLE support_queue_state (
   id TINYINT PRIMARY KEY,
-  last_queue_no BIGINT NOT NULL DEFAULT 0
+  last_queue_no BIGINT NOT NULL DEFAULT 0,
+  seat_check_at DATETIME(6) NULL,
+  seat_cursor VARCHAR(255) COLLATE utf8mb4_0900_ai_ci NULL
 ) ENGINE=InnoDB;
 INSERT IGNORE INTO support_queue_state(id) VALUES (1);
 
@@ -183,6 +185,10 @@ CREATE TABLE support_conversation (
   version BIGINT NOT NULL DEFAULT 0,
   updated_at DATETIME(6) NOT NULL,
   UNIQUE KEY uk_support_buyer (buyer_user_id),
+  last_human_role VARCHAR(16) NULL,
+  last_human_at DATETIME(6) NULL,
+  claimed_at DATETIME(6) NULL,
+  KEY idx_support_timeout (status,last_human_at),
   KEY idx_support_queue (status,queued_at,queue_no),
   KEY idx_support_owner (owner_id,status,needs_reply,updated_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

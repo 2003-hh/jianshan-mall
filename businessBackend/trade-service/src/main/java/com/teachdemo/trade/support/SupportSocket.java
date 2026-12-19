@@ -72,7 +72,10 @@ class SupportSocket extends AbstractWebSocketHandler {
     }
 
     @Scheduled(fixedDelayString = "${trade.support.scan-delay-ms:5000}")
-    public void recover() { support.recover(); }
+    public void recover() {
+        // 先提交原恢复事务，逐个进入独立事务，避免整批占用队列锁。
+        for (String seat : support.recover()) support.checkSeat(seat);
+    }
 
     @TransactionalEventListener
     public void broadcast(SupportService.Notice notice) {

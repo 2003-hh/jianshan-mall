@@ -67,8 +67,14 @@ class SupportController {
     @GetMapping(ADMIN + "/conversations")
     ApiResponse<Page> mine(@AuthenticationPrincipal String user, @RequestParam(defaultValue = "mine") String scope,
                            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "10") int size) {
+        if ("left".equals(scope)) return ok(support.left(user,page,size));
         if (!"mine".equals(scope)) throw TradeException.invalid("客服会话查询范围无效");
         return ok(support.mine(user, page, size));
+    }
+
+    @PostMapping(ADMIN + CONV + "/claim")
+    ApiResponse<Conversation> claim(@AuthenticationPrincipal String user,@PathVariable long id) {
+        return ok(support.claim(user,id));
     }
 
     @PostMapping(ADMIN + CONV + "/end")
