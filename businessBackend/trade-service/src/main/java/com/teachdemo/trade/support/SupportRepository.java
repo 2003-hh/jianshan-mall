@@ -7,6 +7,13 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface SupportRepository {
+    List<Long> overdueConversations();
+    void leaveMessage(long id);
+    void requeue(long id);
+    void waitNumber(long id,long number);
+    void claim(long id,String user);
+    List<Conversation> left(long offset,int size);
+    long leftCount();
     long lockQueue();
     void incrementQueue();
     long queueNumber();
@@ -43,6 +50,13 @@ public interface SupportRepository {
     void presence(@Param("user") String user, @Param("present") boolean present, @Param("grace") int grace);
     void recoverSeats(@Param("grace") int grace);
     void refreshOccupancy();
+    int reconcile(String user);
+    Long tryQueue();
+    boolean checkDue();
+    String seatCursor();
+    List<String> onlineBatch(@Param("cursor") String cursor);
+    void recordBatch(@Param("cursor") String cursor);
+    boolean waitingBuyer();
     void occupancy(@Param("user") String user, @Param("delta") int delta);
     List<String> overdueSeats();
     void clearOfflineDue(@Param("user") String user);

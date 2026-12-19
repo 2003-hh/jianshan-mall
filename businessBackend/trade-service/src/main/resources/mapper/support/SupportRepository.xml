@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.teachdemo.trade.support.SupportRepository">
-  <sql id="c">id,buyer_user_id,owner_id,status,round_no,queue_no,queued_at,last_seq,buyer_read_seq,needs_reply,version,updated_at</sql>
+  <sql id="c">id,buyer_user_id,owner_id,status,round_no,queue_no,queued_at,last_seq,buyer_read_seq,needs_reply,version,updated_at,last_human_role,last_human_at,claimed_at</sql>
   <sql id="m">seq,sender_role,sender_user_id,client_message_id,body,order_no,after_sale_request_id,created_at</sql>
   <sql id="s">s.admin_user_id,COALESCE(NULLIF(p.nickname,''),a.username),s.availability,s.connected,s.capacity,s.occupied,s.version</sql>
   <sql id="seatFrom">
@@ -25,23 +25,23 @@
   <insert id="open">INSERT INTO support_conversation(buyer_user_id,updated_at) VALUES (#{buyer},UTC_TIMESTAMP(6))</insert>
   <update id="enqueue">
     UPDATE support_conversation SET owner_id=NULL,status='WAITING',queue_no=#{number},queued_at=UTC_TIMESTAMP(6),
-      round_no=round_no+IF(#{newRound},1,0),needs_reply=TRUE,version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
+      claimed_at=NULL,last_human_role=NULL,last_human_at=NULL,round_no=round_no+IF(#{newRound},1,0),needs_reply=TRUE,version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
   </update>
   <update id="assign">
     UPDATE support_conversation SET owner_id=#{owner},status='SERVING',version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
   </update>
   <update id="end">
-    UPDATE support_conversation SET owner_id=NULL,status='ENDED',queue_no=NULL,queued_at=NULL,
+    UPDATE support_conversation SET owner_id=NULL,status='ENDED',claimed_at=NULL,queue_no=NULL,queued_at=NULL,
       needs_reply=FALSE,version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
   </update>
   <select id="waiting" resultType="com.teachdemo.trade.support.SupportRows$Conversation">
-    SELECT <include refid="c"/> FROM support_conversation WHERE status='WAITING' ORDER BY queued_at,queue_no
+    SELECT <include refid="c"/> FROM support_conversation WHERE status='WAITING' AND last_human_role='BUYER' ORDER BY queued_at,queue_no
   </select>
   <select id="firstWaiting" resultType="com.teachdemo.trade.support.SupportRows$Conversation">
-    SELECT <include refid="c"/> FROM support_conversation WHERE status='WAITING' ORDER BY queued_at,queue_no LIMIT 1 FOR UPDATE
+    SELECT <include refid="c"/> FROM support_conversation WHERE status='WAITING' AND last_human_role='BUYER' ORDER BY queued_at,queue_no LIMIT 1 FOR UPDATE
   </select>
   <select id="ahead" resultType="long">
-    SELECT COUNT(*) FROM support_conversation WHERE status='WAITING'
+    SELECT COUNT(*) FROM support_conversation WHERE status='WAITING' AND last_human_role='BUYER'
       AND (queued_at &lt; #{row.queuedAt} OR (queued_at=#{row.queuedAt} AND queue_no &lt; #{row.queueNo}))
   </select>
   <select id="owned" resultType="com.teachdemo.trade.support.SupportRows$Conversation">
@@ -73,6 +73,11 @@
   </insert>
   <update id="advanceMessage">
     UPDATE support_conversation SET last_seq=#{seq},updated_at=UTC_TIMESTAMP(6),
+      <if test="role != 'SYSTEM'">
+        queued_at=IF(#{role}='BUYER' AND last_human_role='SEAT',UTC_TIMESTAMP(6),queued_at),
+        last_human_role=#{role},last_human_at=(SELECT created_at FROM support_message WHERE conversation_id=#{id} AND seq=#{seq}),
+        claimed_at=IF(#{role}='SEAT',NULL,claimed_at),
+      </if>
       needs_reply=CASE #{role} WHEN 'BUYER' THEN TRUE WHEN 'SEAT' THEN FALSE ELSE needs_reply END WHERE id=#{id}
   </update>
   <select id="seatRead" resultType="long">
@@ -121,6 +126,36 @@
     UPDATE support_seat SET occupied=(SELECT COUNT(*) FROM support_conversation c
       WHERE c.owner_id=support_seat.admin_user_id AND c.status='SERVING')
   </update>
+  <!-- 使用 idx_support_owner 的前两列；真实接待数可超过容量，不能截断。 -->
+  <sql id="actualOccupancy">
+    (SELECT COUNT(*) FROM support_conversation WHERE owner_id=#{user} AND status='SERVING')
+  </sql>
+  <update id="reconcile">
+    UPDATE support_seat SET occupied=<include refid="actualOccupancy"/>,version=version+1
+    WHERE admin_user_id=#{user} AND occupied &lt;&gt; <include refid="actualOccupancy"/>
+  </update>
+  <select id="tryQueue" resultType="long">
+    SELECT last_queue_no FROM support_queue_state WHERE id=1 FOR UPDATE SKIP LOCKED
+  </select>
+  <select id="waitingBuyer" resultType="boolean">
+    SELECT EXISTS(SELECT 1 FROM support_conversation WHERE status='WAITING' AND last_human_role='BUYER')
+  </select>
+  <select id="checkDue" resultType="boolean">
+    SELECT seat_check_at IS NULL OR seat_check_at &lt;= UTC_TIMESTAMP(6)-INTERVAL 1 MINUTE
+    FROM support_queue_state WHERE id=1
+  </select>
+  <select id="seatCursor" resultType="string">
+    SELECT seat_cursor FROM support_queue_state WHERE id=1
+  </select>
+  <select id="onlineBatch" resultType="string">
+    SELECT s.admin_user_id <include refid="seatFrom"/>
+    WHERE s.connected=TRUE AND s.availability='ONLINE'
+    <if test="cursor!=null">AND s.admin_user_id>#{cursor}</if>
+    ORDER BY s.admin_user_id LIMIT 8
+  </select>
+  <update id="recordBatch">
+    UPDATE support_queue_state SET seat_check_at=UTC_TIMESTAMP(6),seat_cursor=#{cursor} WHERE id=1
+  </update>
   <update id="occupancy">
     UPDATE support_seat SET occupied=occupied+#{delta},version=version+1,
       last_assigned_at=IF(#{delta} &gt; 0,UTC_TIMESTAMP(6),last_assigned_at) WHERE admin_user_id=#{user}
@@ -137,7 +172,7 @@
     UPDATE support_seat SET offline_due_at=NULL,connected=FALSE WHERE admin_user_id=#{user}
   </update>
   <select id="stats" resultType="com.teachdemo.trade.support.SupportRows$Stats">
-    SELECT (SELECT COUNT(*) FROM support_conversation WHERE status='WAITING'),
+    SELECT (SELECT COUNT(*) FROM support_conversation WHERE status='WAITING' AND last_human_role='BUYER'),
       COUNT(CASE WHEN connected=TRUE AND availability='ONLINE' THEN 1 END),
       COUNT(CASE WHEN occupied&gt;0 THEN 1 END),COALESCE(SUM(occupied),0)
     FROM support_seat
@@ -171,4 +206,31 @@
     UPDATE support_assignment_event SET status=#{status},processed_at=UTC_TIMESTAMP(6)
     WHERE id=#{id} AND status='PENDING'
   </update>
+  <select id="overdueConversations" resultType="long">
+    SELECT id FROM support_conversation WHERE status IN ('SERVING','WAITING') AND
+      ((last_human_role='SEAT' AND last_human_at &lt;= UTC_TIMESTAMP(6)-INTERVAL 5 MINUTE)
+       OR (last_human_role='BUYER' AND COALESCE(claimed_at,last_human_at) &lt;= UTC_TIMESTAMP(6)-INTERVAL 15 MINUTE)
+       OR (status='WAITING' AND last_human_role='SEAT'))
+    ORDER BY last_human_at,id LIMIT 50
+  </select>
+  <update id="leaveMessage">
+    UPDATE support_conversation SET status='LEFT_MESSAGE',owner_id=NULL,queue_no=NULL,queued_at=NULL,
+      claimed_at=NULL,needs_reply=TRUE,version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
+  </update>
+  <update id="waitNumber">
+    UPDATE support_conversation SET queue_no=#{number} WHERE id=#{id}
+  </update>
+  <update id="requeue">
+    UPDATE support_conversation SET status='WAITING',owner_id=NULL,version=version+1,updated_at=UTC_TIMESTAMP(6)
+    WHERE id=#{id}
+  </update>
+  <update id="claim">
+    UPDATE support_conversation SET status='SERVING',owner_id=#{user},claimed_at=UTC_TIMESTAMP(6),
+      version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id} AND status='LEFT_MESSAGE'
+  </update>
+  <select id="left" resultType="com.teachdemo.trade.support.SupportRows$Conversation">
+    SELECT <include refid="c"/> FROM support_conversation WHERE status='LEFT_MESSAGE'
+    ORDER BY last_human_at,id LIMIT #{size} OFFSET #{offset}
+  </select>
+  <select id="leftCount" resultType="long">SELECT COUNT(*) FROM support_conversation WHERE status='LEFT_MESSAGE'</select>
 </mapper>

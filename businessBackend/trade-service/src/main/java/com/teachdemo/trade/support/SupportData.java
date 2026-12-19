@@ -21,7 +21,9 @@ public final class SupportData {
     public record Seat(String adminUserId, String displayName, String availability, int capacity, int occupied,
                        long version) {}
     public record QueueStatus(String status, Long position, Long peopleAhead, String ownerName, long waitingCount,
-                              long onlineSeatCount, long servingSeatCount, long occupiedSlots) {}
+                              long onlineSeatCount, long servingSeatCount, long occupiedSlots, Instant serverTime,
+                              @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+                              Instant autoEndAt) {}
     public record QueueItem(long conversationId, String buyerName, Instant queuedAt, long position) {}
     public record Queue(List<QueueItem> items, long waitingCount, long onlineSeatCount, long servingSeatCount,
                         long occupiedSlots) {}

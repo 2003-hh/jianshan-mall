@@ -8,7 +8,8 @@ public final class SupportRows {
 
     public record Conversation(long id, String buyerId, String ownerId, String status, long roundNo, Long queueNo,
                                LocalDateTime queuedAt, long lastSeq, long buyerReadSeq, boolean needsReply,
-                               long version, LocalDateTime updatedAt) {}
+                               long version, LocalDateTime updatedAt,String lastHumanRole,
+                               LocalDateTime lastHumanAt,LocalDateTime claimedAt) {}
     public record Message(long seq, String senderRole, String senderId, String clientMessageId, String body, String orderNo,
                           String afterSaleRequestId, LocalDateTime createdAt) {}
     public record Seat(String adminUserId, String displayName, String availability, boolean connected, int capacity,

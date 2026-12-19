@@ -187,7 +187,7 @@ JSON 成功响应采用 `{success:true,code:"OK",message:"success",data:…}`。
 | `GET /conversations/{id}/messages?afterSeq=0&size=30` | 买家或当前坐席 | 返回 `items,hasMore`，消息按 `seq` 升序。向前翻页用 `beforeSeq`，首次不传游标读取最近一页。 |
 | `POST /conversations/{id}/messages` | 买家或当前坐席 | `{clientMessageId,body,orderNo?,afterSaleRequestId?}`。返回 `seq,senderRole,clientMessageId,body,createdAt`，有授权时附带 `orderCard` 和/或 `afterSaleCard`。重复消息号和内容返回原消息。 |
 | `PUT /conversations/{id}/read` | 买家或当前坐席 | `{lastReadSeq}`，返回会话摘要，已读只影响本人。 |
-| `GET /conversations/{id}/queue-status` | 买家 | 仅本人 `status,position,peopleAhead,ownerName`，全店汇总 `waitingCount,onlineSeatCount,servingSeatCount,occupiedSlots`。不在等待中时省略排位字段。 |
+| `GET /conversations/{id}/queue-status` | 买家 | 仅本人 `status,position,peopleAhead,ownerName`，全店汇总 `waitingCount,onlineSeatCount,servingSeatCount,occupiedSlots`，另含 UTC 时间 `serverTime` 和可空 `autoEndAt`。不在等待中时省略排位字段。 |
 | `POST /conversations/{id}/cancel` | 买家 | 取消等待，返回会话摘要。已分配时返回 409。 |
 | `GET /seats`、`PUT /seats/me/availability` | 后台 | 坐席视图 `adminUserId,displayName,availability,capacity,occupied,version`。更新传 `{availability,capacity?}`，`availability` 可提交 `ONLINE`、`AWAY`；断线显示 `OFFLINE`。 |
 | `GET /queue` | 后台 | `items,waitingCount,onlineSeatCount,servingSeatCount,occupiedSlots`；每项 `conversationId,buyerName,queuedAt,position`，按 FIFO。 |
@@ -236,3 +236,18 @@ JSON 成功响应采用 `{success:true,code:"OK",message:"success",data:…}`。
 先执行 database/add-seckill-order.sql，再按 [秒杀服务说明](../seckill-service/README.md) 配置 RabbitMQ。订单 source=SECKILL，seckill=true。沿用原订单详情、支付、取消。首次发起支付前可带 MALL_SESSION、CSRF 调用 PUT /api/mall/orders/{orderNo}/address，JSON {"addressId":123}，200 后重查详情。地址须为本人所有，404 表示不存在或无权访问，409 ORDER_STATE_CONFLICT 表示不可修改。
 
 第 6 步升级先执行 database/add-seckill-recovery.sql，沿用安全关单条件，在订单取消事务中登记同场同商品 30 分钟冷却和独立回补时间。无需修改订单主表。详见[回补说明](../seckill-service/README.md)。
+
+## 客服超时与留言
+
+停旧版 trade-service，已有库执行 database/add-support-timeouts.sql，空库使用 schema.sql。迁移按当前轮 QUEUED 后的真人消息回填，末尾查询列出轮次不明的记录，需人工核查。启动 trade-service 后由原恢复任务分批处理存量会话。聊天历史保留。
+
+- GET /api/mall/support/conversations/{id}/queue-status 沿用原字段，新增 serverTime 和 autoEndAt（ISO UTC）。仅 SERVING 且等待买家时返回截止时间，其余为 null。按两者之差倒计时，真人客服每次发言重计 5 分钟，买家追问清除。收到消息、归属变化、重连或倒计时到零时重读状态。系统通知不续时。
+- 买家最后发言后 15 分钟未获真人回复则转 LEFT_MESSAGE，提示“已为你保留留言，客服回复后可在这里查看”。买家追问恢复同轮排队。已认领的仍归当前客服，认领起独立计时 15 分钟，逾期未回复退回留言。
+- GET /api/admin/support/conversations?scope=left&page=1&size=10 返回原分页结构。POST /api/admin/support/conversations/{id}/claim 带管理员会话、CSRF，空请求体，返回会话。409 SUPPORT_OWNER_CHANGED 或 SEAT_CAPACITY_CONFLICT 时刷新列表与席位。仅在线、有空位的坐席可认领。
+- 断线保护默认 120 秒。到期时等待买家则结束，未答复的已认领留言退回，近期未答问题按原等待顺序重排。自动处理不写聊天通知，按 QUEUE_CHANGED 和 CONVERSATION_CHANGED 刷新。
+
+## 客服坐席名额自动校正
+
+已有库在前一版客服超时迁移基础上执行 database/add-support-seat-check.sql，重启 trade-service。新库使用 schema.sql。接口、WebSocket 事件及配置不变。
+
+上线、重连、接待结束、转接、超时和分配按涉及坐席的 SERVING 会话数校正。保留启动恢复。仅有买家排队且找不到可用名额时，原恢复任务按在线坐席编号轮换，每分钟全实例合计最多 8 人一批。每人单独短事务复核，队列忙时跳过，后续轮换再处理。发现空位后立即尝试匹配，余下名额沿用正常派单流程。

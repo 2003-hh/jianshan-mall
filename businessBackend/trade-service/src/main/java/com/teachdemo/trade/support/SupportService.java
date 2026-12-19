@@ -73,6 +73,7 @@ public class SupportService {
         return new SupportData.Messages(items.stream().map(msg -> message(row, msg)).toList(), more);
     }
 
+    @Transactional(isolation=Isolation.READ_COMMITTED,noRollbackFor=TradeException.class)
     public SupportData.Message send(String user, boolean admin, long id, SupportData.Send input) {
         String key = input.clientMessageId();
         String text = input.body() == null ? "" : input.body().strip();
@@ -97,9 +98,17 @@ public class SupportService {
             }
             return message(row, old);
         }
-        boolean enqueue = !admin && "ENDED".equals(row.status());
+        if (expire(row,offline(row))) {
+            row=repo.conversation(id);
+            queueChanged();
+            if (admin) {
+                match();
+                throw conflict("SUPPORT_OWNER_CHANGED","本轮接待已结束，请刷新");
+            }
+        }
+        boolean enqueue = !admin && ("ENDED".equals(row.status()) || "LEFT_MESSAGE".equals(row.status()));
         if (enqueue) {
-            enqueue(row, true);
+            enqueue(row, "ENDED".equals(row.status()));
             row = repo.conversation(id);
             repo.event(row, null, null, "QUEUED", null, null, null);
         }
@@ -125,7 +134,9 @@ public class SupportService {
         var stats = repo.stats();
         Long ahead = "WAITING".equals(row.status()) ? repo.ahead(row) : null;
         return new SupportData.QueueStatus(row.status(), ahead == null ? null : ahead + 1, ahead, ownerName(row),
-            stats.waitingCount(), stats.onlineSeatCount(), stats.servingSeatCount(), stats.occupiedSlots());
+            stats.waitingCount(), stats.onlineSeatCount(), stats.servingSeatCount(), stats.occupiedSlots(),
+            Instant.now(), "SERVING".equals(row.status()) && "SEAT".equals(row.lastHumanRole())
+                ? instant(row.lastHumanAt().plusMinutes(5)) : null);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -146,6 +157,32 @@ public class SupportService {
             .map(row -> view(row, user, true)).toList(), repo.ownedCount(user), page, size);
     }
 
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public SupportData.Page left(String user,int page,int size) {
+        if (page<1 || size<1 || size>100) throw TradeException.invalid("分页参数无效");
+        return new SupportData.Page(repo.left((page-1L)*size,size).stream()
+            .map(row -> view(row,user,true)).toList(),repo.leftCount(),page,size);
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED,noRollbackFor=TradeException.class)
+    public SupportData.Conversation claim(String user,long id) {
+        repo.lockQueue();
+        var row=repo.lockConversation(id);
+        if (row==null) throw missing("CONVERSATION_NOT_FOUND");
+        if (!"LEFT_MESSAGE".equals(row.status()) || row.ownerId()!=null)
+            throw conflict("SUPPORT_OWNER_CHANGED","留言已被认领或买家已重新咨询");
+        if (repo.reconcile(user)>0) queueChanged();
+        var seat=repo.seat(user);
+        if (seat==null || !seat.available()) throw conflict("SEAT_CAPACITY_CONFLICT","请上线并确保有空闲接待位");
+        repo.claim(id,user);
+        repo.occupancy(user,1);
+        var claimed=repo.conversation(id);
+        repo.event(claimed,null,user,"CLAIMED",null,null,null);
+        changed(claimed,null);
+        queueChanged();
+        return view(claimed,user,true);
+    }
+
     @Transactional(readOnly = true)
     public List<SupportData.Seat> seats() {
         return repo.seats().stream().map(SupportService::seatView).toList();
@@ -157,6 +194,7 @@ public class SupportService {
         }
         repo.lockQueue();
         repo.touchSeat(user, capacity);
+        repo.reconcile(user);
         var seat = repo.seat(user);
         if (seat == null) throw missing("SEAT_NOT_FOUND");
         int limit = input.capacity() == null ? seat.capacity() : input.capacity();
@@ -170,28 +208,42 @@ public class SupportService {
 
     public void presence(String user, boolean connected) {
         repo.lockQueue();
-        if (connected) repo.touchSeat(user, capacity);
+        if (connected) {
+            if (repo.overdueSeats().contains(user)) disconnect(user);
+            else for (var candidate:repo.serving(user)) expire(repo.lockConversation(candidate.id()),false);
+            repo.touchSeat(user, capacity);
+        }
         repo.presence(user, connected, grace);
-        if (connected) match();
+        if (connected) {
+            repo.reconcile(user);
+            match();
+        }
         queueChanged();
     }
 
+    @Transactional(isolation=Isolation.READ_COMMITTED,noRollbackFor=TradeException.class)
     public SupportData.Conversation end(String user, boolean admin, long id) {
         repo.lockQueue();
         var row = access(user, admin, id, true);
+        if (expire(row,offline(row))) {
+            match();
+            queueChanged();
+            throw conflict("QUEUE_STATE_CONFLICT","会话状态已变化，请刷新");
+        }
         if (!admin && "ENDED".equals(row.status())) return view(row, user, false);
         if (!admin && !"WAITING".equals(row.status())) throw conflict("QUEUE_STATE_CONFLICT", "会话已经进入接待");
         var invitation = repo.pending(id);
         if (invitation != null) finishInvitation(invitation, "CANCELLED");
         repo.event(row, row.ownerId(), null, "ENDED", null, null, null);
         repo.end(id);
-        if (row.ownerId() != null) repo.occupancy(row.ownerId(), -1);
+        if (row.ownerId() != null) repo.reconcile(row.ownerId());
         changed(repo.conversation(id), row.ownerId());
         match();
         queueChanged();
         return view(repo.conversation(id), user, admin);
     }
 
+    @Transactional(isolation=Isolation.READ_COMMITTED,noRollbackFor=TradeException.class)
     public SupportData.Invitation invite(String user, long id, SupportData.Transfer input) {
         if (input.targetSeatId() == null || input.targetSeatId().isBlank() || input.targetSeatId().length() > 255
             || input.targetSeatId().equals(user) || input.version() == null || input.version() < 0
@@ -200,6 +252,11 @@ public class SupportService {
         }
         repo.lockQueue();
         var row = access(user, true, id, true);
+        if (expire(row,offline(row))) {
+            match();
+            queueChanged();
+            throw transferConflict();
+        }
         if (row.version() != input.version() || repo.pending(id) != null) throw transferConflict();
         var seat = repo.seat(input.targetSeatId());
         if (seat == null || !seat.connected() || !"ONLINE".equals(seat.availability())) throw transferConflict();
@@ -233,14 +290,21 @@ public class SupportService {
             || !Objects.equals(row.ownerId(), invitation.fromSeatId())) {
             throw transferConflict();
         }
+        if (!"SERVING".equals(row.status())) throw transferConflict();
+        if (expire(row,offline(row))) {
+            match();
+            queueChanged();
+            throw transferConflict();
+        }
         if ("ACCEPTED".equals(outcome)) {
+            if (repo.reconcile(user)>0) queueChanged();
             var target = repo.seat(user);
             if (target == null || !target.available()) {
                 finishInvitation(invitation, "UNAVAILABLE");
                 throw conflict("SEAT_CAPACITY_CONFLICT", "目标坐席没有可用接待位，请另选坐席");
             }
             repo.assign(row.id(), user);
-            repo.occupancy(row.ownerId(), -1);
+            repo.reconcile(row.ownerId());
             repo.occupancy(user, 1);
             var updated = repo.conversation(row.id());
             add(updated, null, "SYSTEM", null, "已为你更换接待客服：" + target.displayName(), null, null);
@@ -258,37 +322,102 @@ public class SupportService {
         repo.lockQueue();
         repo.recoverSeats(grace);
         repo.refreshOccupancy();
+        for (long id:repo.overdueConversations()) expire(repo.lockConversation(id),false);
     }
 
-    public void recover() {
+    public List<String> recover() {
         repo.lockQueue();
         for (var invitation : repo.expiredInvitations()) finishInvitation(invitation, "EXPIRED");
-        var offline = repo.overdueSeats();
-        for (String seat : offline) {
-            for (var invitation : repo.invitations(seat)) finishInvitation(invitation, "CANCELLED");
-            for (var row : repo.serving(seat)) {
-                var locked = repo.lockConversation(row.id());
-                var invitation = repo.pending(row.id());
-                if (invitation != null) finishInvitation(invitation, "CANCELLED");
-                enqueue(locked, false);
-                repo.occupancy(seat, -1);
-                var queued = repo.conversation(row.id());
-                repo.event(queued, seat, null, "REQUEUED", null, null, null);
-                add(queued, null, "SYSTEM", null, "正在重新安排客服", null, null);
-                changed(queued, seat);
-            }
-            repo.clearOfflineDue(seat);
-        }
-        if (match() || !offline.isEmpty()) queueChanged();
+        boolean updated=false;
+        for (long id:repo.overdueConversations()) updated |= expire(repo.lockConversation(id),false);
+        var offline=repo.overdueSeats();
+        for (String seat:offline) disconnect(seat);
+        if (match() || updated || !offline.isEmpty()) queueChanged();
+
+        // 正常匹配失败才领取批次。队列行已锁定，多个实例共用数据库时间和游标。
+        if (!repo.waitingBuyer() || !repo.checkDue() || repo.candidate()!=null) return List.of();
+        String cursor=repo.seatCursor();
+        var batch=repo.onlineBatch(cursor);
+        if (batch.isEmpty() && cursor!=null) batch=repo.onlineBatch(null);
+        if (!batch.isEmpty()) repo.recordBatch(batch.get(batch.size()-1));
+        return batch;
     }
 
-    private boolean match() {
+    // 每次只处理一名坐席，队列忙时让业务先行。名单可能已经过期，锁内重新核对。
+    public void checkSeat(String user) {
+        if (repo.tryQueue()==null || !repo.waitingBuyer()) return;
+        var seat=repo.seat(user);
+        if (seat==null || !seat.connected() || !"ONLINE".equals(seat.availability())) return;
+        if (repo.reconcile(user)>0) {
+            match(1);
+            queueChanged();
+        }
+    }
+
+    private boolean offline(Conversation row) {
+        return row.ownerId()!=null && repo.overdueSeats().contains(row.ownerId());
+    }
+
+    private void disconnect(String seat) {
+        for (var invitation:repo.invitations(seat)) finishInvitation(invitation,"CANCELLED");
+        for (var candidate:repo.serving(seat)) {
+            var row=repo.lockConversation(candidate.id());
+            if (row!=null && row.roundNo()==candidate.roundNo() && seat.equals(row.ownerId()))
+                expire(row,true);
+        }
+        repo.clearOfflineDue(seat);
+    }
+
+    // 调用方先锁队列再锁会话。只看当前轮真人发言，不让转接、已读或系统提示续时。
+    private boolean expire(Conversation row,boolean disconnected) {
+        if (row==null || row.lastHumanAt()==null) return false;
+        boolean serving="SERVING".equals(row.status());
+        if (!serving && !"WAITING".equals(row.status())) return false;
+        var now=LocalDateTime.now(ZoneOffset.UTC);
+        String outcome;
+        if ("SEAT".equals(row.lastHumanRole())) {
+            if (serving && !disconnected && now.isBefore(row.lastHumanAt().plusMinutes(5))) return false;
+            outcome="ENDED";
+        } else if ("BUYER".equals(row.lastHumanRole())) {
+            var start=row.claimedAt()==null ? row.lastHumanAt() : row.claimedAt();
+            if (!now.isBefore(start.plusMinutes(15)) || (disconnected && row.claimedAt()!=null))
+                outcome="LEFT_MESSAGE";
+            else if (serving && disconnected) outcome="REQUEUED";
+            else return false;
+        } else return false;
+        var invitation=repo.pending(row.id());
+        if (invitation!=null) finishInvitation(invitation,"CANCELLED");
+        switch (outcome) {
+            case "ENDED" -> repo.end(row.id());
+            case "LEFT_MESSAGE" -> repo.leaveMessage(row.id());
+            default -> repo.requeue(row.id());
+        }
+        if (row.ownerId()!=null) repo.reconcile(row.ownerId());
+        var updated=repo.conversation(row.id());
+        repo.event(updated,row.ownerId(),null,outcome,null,null,null);
+        changed(updated,row.ownerId());
+        return true;
+    }
+
+    private boolean match() { return match(30); }
+
+    private boolean match(int limit) {
         boolean changed = false;
-        for (int i = 0; i < 30; i++) {
+        for (int i = 0; i < limit; i++) {
             Seat seat = repo.candidate();
             if (seat == null) break;
             Conversation row = repo.firstWaiting();
             if (row == null) break;
+            if (expire(row,false)) {
+                changed=true;
+                continue;
+            }
+            // 低估时也不能超配，纠正后按最新占用重新选择。
+            if (repo.reconcile(seat.adminUserId())>0) {
+                changed=true;
+                seat=repo.seat(seat.adminUserId());
+                if (seat==null || !seat.available()) continue;
+            }
             repo.assign(row.id(), seat.adminUserId());
             repo.occupancy(seat.adminUserId(), 1);
             repo.event(row, null, seat.adminUserId(), "ASSIGNED", null, null, null);
@@ -304,6 +433,10 @@ public class SupportService {
     }
 
     private void add(Conversation row, String user, String role, String key, String body, String order, String sale) {
+        if ("BUYER".equals(role) && "SEAT".equals(row.lastHumanRole())) {
+            repo.incrementQueue();
+            repo.waitNumber(row.id(),repo.queueNumber());
+        }
         long seq = row.lastSeq() + 1;
         repo.addMessage(row.id(), seq, user, role, key, body, order, sale);
         repo.advanceMessage(row.id(), seq, role);
