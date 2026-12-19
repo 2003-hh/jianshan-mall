@@ -17,7 +17,7 @@ h1,h2,p,dl,dd{margin:0}
 nav{margin-top:57px}
 .nav-label{display:block;margin:0 10px 10px;color:#c1cfbe;font-size:12px}
 nav a{display:flex;gap:10px;align-items:center;text-decoration:none;background:#335446;border-radius:8px;padding:12px}
-nav svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.5;fill:none;stroke-linejoin:round}
+nav svg{flex:none;stroke-linecap:round;width:18px;height:18px;stroke:currentColor;stroke-width:1.5;fill:none;stroke-linejoin:round}
 .demo{margin-top:auto;padding:25px 5px 2px;color:#d0dccb;font-size:13px}
 .demo span{display:inline-block;width:7px;height:7px;border-radius:50%;background:#b8cf9f;margin-right:7px}
 .topline{height:62px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-inline:clamp(18px,4vw,56px);font-size:13px;color:var(--muted)}
@@ -102,4 +102,4 @@ nav a:not([aria-current]):hover{background:#2c4b3e}
 nav a+a{margin-top:6px}
 .category-search{margin-top:15px;max-width:28rem}
 @media(max-width:900px){nav{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end}nav a+a{margin-top:0}}
-.marketing-label{margin-top:28px}
+nav a+.nav-label{margin-top:28px}
