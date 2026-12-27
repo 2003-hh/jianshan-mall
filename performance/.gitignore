@@ -1,0 +1,8 @@
+tools/
+results/
+reports/
+.env
+config/*.local.yml
+data/schema.local.sql
+*.log
+*.jtl

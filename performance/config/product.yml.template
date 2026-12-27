@@ -1,0 +1,33 @@
+server:
+  address: 127.0.0.1
+  port: 19084
+management:
+  server: {address: 127.0.0.1, port: 29084}
+  endpoints.web.exposure.include: health,prometheus
+  metrics:
+    tags:
+      environment: performance
+      application: ${spring.application.name}
+      strategy: shared
+    distribution.percentiles-histogram.http.server.requests: true
+spring:
+  application.name: perf-product
+  cloud:
+    discovery.enabled: false
+    service-registry.auto-registration.enabled: false
+    nacos:
+      config.enabled: false
+      config.import-check.enabled: false
+      discovery.enabled: false
+  datasource:
+    url: jdbc:mysql://127.0.0.1:13327/Ecommerce_Perf?connectionTimeZone=Asia/Shanghai
+    username: mall_perf
+    password: "@PERF_DB_PASSWORD@"
+  jackson.default-property-inclusion: non_null
+  jackson.deserialization.accept-float-as-int: false
+mybatis.mapper-locations: classpath:/mapper/*.xml
+TRADE_INTERNAL_TOKEN: "@PERF_INTERNAL_TOKEN@"
+SECKILL_INTERNAL_TOKEN: "@PERF_INTERNAL_TOKEN@"
+product:
+  admin-session-url: http://127.0.0.1:1/disabled
+  seckill-display-url: http://127.0.0.1:19086/internal/seckill/display/products

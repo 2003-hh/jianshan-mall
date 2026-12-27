@@ -1,0 +1,28 @@
+server:
+  address: 127.0.0.1
+  port: 19081
+management:
+  server: {address: 127.0.0.1, port: 29081}
+  endpoints.web.exposure.include: health,prometheus
+  metrics:
+    tags:
+      environment: performance
+      application: ${spring.application.name}
+      strategy: shared
+    distribution.percentiles-histogram.http.server.requests: true
+spring:
+  application.name: perf-gateway
+  cloud:
+    discovery.enabled: false
+    service-registry.auto-registration.enabled: false
+    nacos:
+      config.enabled: false
+      config.import-check.enabled: false
+      discovery.enabled: false
+    gateway.server.webflux.routes:
+      - id: perf-detail
+        uri: http://127.0.0.1:19086
+        predicates:
+          - Method=GET
+          - Path=/api/mall/seckill/activities/900001
+seckill.ip-limit: {capacity: 60, rate: 30}

@@ -1,0 +1,56 @@
+server:
+  address: 127.0.0.1
+  port: 19086
+management:
+  server: {address: 127.0.0.1, port: 29086}
+  endpoints.web.exposure.include: health,prometheus
+  metrics:
+    tags:
+      environment: performance
+      application: ${spring.application.name}
+      strategy: "${seckill.experiment.cache-mode}"
+    distribution.percentiles-histogram.http.server.requests: true
+spring:
+  application.name: perf-seckill
+  cloud:
+    discovery.enabled: false
+    service-registry.auto-registration.enabled: false
+    nacos:
+      config.enabled: false
+      config.import-check.enabled: false
+      discovery.enabled: false
+  datasource:
+    url: jdbc:mysql://127.0.0.1:13327/Ecommerce_Perf?connectionTimeZone=Asia/Shanghai
+    username: mall_perf
+    password: "@PERF_DB_PASSWORD@"
+  jackson.default-property-inclusion: non_null
+  jackson.deserialization.accept-float-as-int: false
+  rabbitmq:
+    host: 127.0.0.1
+    port: 5687
+    username: mall_perf
+    password: "@PERF_MQ_PASSWORD@"
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template.mandatory: true
+mybatis.mapper-locations: classpath:/mapper/*.xml
+TRADE_INTERNAL_TOKEN: "@PERF_INTERNAL_TOKEN@"
+SECKILL_INTERNAL_TOKEN: "@PERF_INTERNAL_TOKEN@"
+seckill:
+  experiment:
+    enabled: true
+    cache-mode: MULTI_LEVEL
+    info-warmup-enabled: false
+  session-url: http://127.0.0.1:1/disabled
+  stock-url: http://127.0.0.1:19084/internal/seckill/stock
+  product-url: http://127.0.0.1:19084/internal/trade/products
+  retry-ms: 5000
+  display:
+    redis-url: redis://127.0.0.1:16386
+    redis-password: "@PERF_REDIS_PASSWORD@"
+    warm-minutes: 5
+    warm-delay-ms: 15000
+    local-capacity: 1000
+    local-seconds: 15
+    fallback-concurrency: 4
+  user-limit: {capacity: 2, rate: 2}

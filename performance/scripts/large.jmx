@@ -1,0 +1,28 @@
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3"><hashTree>
+<TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="Local purchase"><elementProp name="TestPlan.user_defined_variables" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp></TestPlan><hashTree>
+<ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="burst">
+<stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+<elementProp name="ThreadGroup.main_controller" elementType="LoopController"><stringProp name="LoopController.loops">1</stringProp></elementProp>
+<stringProp name="ThreadGroup.num_threads">${__P(n,1000)}</stringProp>
+<stringProp name="ThreadGroup.ramp_time">38</stringProp></ThreadGroup><hashTree>
+<CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="sessions"><stringProp name="filename">../results/active.csv</stringProp><stringProp name="variableNames">uid,cookie,token</stringProp><stringProp name="delimiter">,</stringProp><stringProp name="shareMode">shareMode.all</stringProp><boolProp name="recycle">false</boolProp><boolProp name="stopThread">true</boolProp></CSVDataSet><hashTree/>
+<HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="headers"><collectionProp name="HeaderManager.headers">
+<elementProp name="" elementType="Header"><stringProp name="Header.name">Cookie</stringProp><stringProp name="Header.value">${cookie}</stringProp></elementProp>
+<elementProp name="" elementType="Header"><stringProp name="Header.name">X-CSRF-TOKEN</stringProp><stringProp name="Header.value">${token}</stringProp></elementProp>
+</collectionProp></HeaderManager><hashTree/>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="prepare"><elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+<stringProp name="HTTPSampler.domain">127.0.0.1</stringProp><stringProp name="HTTPSampler.port">19081</stringProp>
+<stringProp name="HTTPSampler.protocol">http</stringProp><stringProp name="HTTPSampler.path">/api/mall/auth/csrf</stringProp>
+<stringProp name="HTTPSampler.method">GET</stringProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp><stringProp name="HTTPSampler.implementation">HttpClient4</stringProp><stringProp name="HTTPSampler.connect_timeout">5000</stringProp><stringProp name="HTTPSampler.response_timeout">20000</stringProp>
+</HTTPSamplerProxy><hashTree>
+</hashTree>
+<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="purchase"><elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"/></elementProp>
+<stringProp name="HTTPSampler.domain">127.0.0.1</stringProp><stringProp name="HTTPSampler.port">19081</stringProp>
+<stringProp name="HTTPSampler.protocol">http</stringProp><stringProp name="HTTPSampler.path">/api/mall/seckill/activities/${__P(a,0)}/products/${__P(a,0)}/purchase</stringProp>
+<stringProp name="HTTPSampler.method">POST</stringProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp><stringProp name="HTTPSampler.implementation">HttpClient4</stringProp><stringProp name="HTTPSampler.connect_timeout">5000</stringProp><stringProp name="HTTPSampler.response_timeout">20000</stringProp>
+</HTTPSamplerProxy><hashTree>
+<SyncTimer guiclass="TestBeanGUI" testclass="SyncTimer" testname="ready"><intProp name="groupSize">0</intProp><longProp name="timeoutInMs">68000</longProp></SyncTimer><hashTree/>
+<UniformRandomTimer guiclass="UniformRandomTimerGui" testclass="UniformRandomTimer" testname="spread"><stringProp name="ConstantTimer.delay">0</stringProp><stringProp name="RandomTimer.range">950</stringProp></UniformRandomTimer><hashTree/>
+<JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="result"><stringProp name="JSONPostProcessor.referenceNames">code;state;ticket</stringProp><stringProp name="JSONPostProcessor.jsonPathExprs">$.code;$.data.status;$.data.recordId</stringProp><stringProp name="JSONPostProcessor.match_numbers">1;1;1</stringProp><stringProp name="JSONPostProcessor.defaultValues">NA;NA;NA</stringProp></JSONPostProcessor><hashTree/>
+</hashTree></hashTree></hashTree></hashTree></jmeterTestPlan>
+

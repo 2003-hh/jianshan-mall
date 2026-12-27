@@ -1,0 +1,31 @@
+name: jianshan-cache-perf
+services:
+  mysql:
+    image: mysql:8.0
+    ports: ["127.0.0.1:13327:3306"]
+    environment:
+      MYSQL_DATABASE: Ecommerce_Perf
+      MYSQL_USER: mall_perf
+      MYSQL_PASSWORD: ${PERF_DB_PASSWORD:?}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./data/schema.local.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./data/fixtures.sql:/docker-entrypoint-initdb.d/02-fixtures.sql:ro
+  redis:
+    image: redis:7.4-alpine
+    ports: ["127.0.0.1:16386:6379"]
+    command: ["redis-server","--appendonly","yes","--requirepass","${PERF_REDIS_PASSWORD:?}"]
+    volumes: ["redis-data:/data"]
+  rabbit:
+    image: rabbitmq:4-management
+    hostname: mall-perf-rabbit
+    ports: ["127.0.0.1:5687:5672"]
+    environment:
+      RABBITMQ_DEFAULT_USER: mall_perf
+      RABBITMQ_DEFAULT_PASS: ${PERF_MQ_PASSWORD:?}
+    volumes: ["mq-data:/var/lib/rabbitmq"]
+volumes:
+  mysql-data:
+  redis-data:
+  mq-data:
