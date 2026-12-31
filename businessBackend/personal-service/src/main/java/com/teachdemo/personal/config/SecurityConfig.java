@@ -51,7 +51,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper json,
+    SecurityFilterChain securityFilterChain(HttpSecurity http, @org.springframework.beans.factory.annotation.Value("${management.server.port}") int managementPort, ObjectMapper json,
                                             HttpSessionSecurityContextRepository contexts,
                                             HttpSessionCsrfTokenRepository csrfTokens,
                                             UserAccountRepository accounts, ConsumerSession sessions) throws Exception {
@@ -74,6 +74,8 @@ public class SecurityConfig {
             .logout(logout -> logout.disable())
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .requestMatchers(request -> request.getLocalPort()==managementPort
+                    && "GET".equals(request.getMethod()) && "/actuator/prometheus".equals(request.getRequestURI())).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/mall/auth/csrf", "/actuator/health").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/mall/auth/register", "/api/mall/auth/login").permitAll()
                 .requestMatchers("/api/mall/auth/**", "/api/mall/addresses", "/api/mall/addresses/**",

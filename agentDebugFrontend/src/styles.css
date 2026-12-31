@@ -787,3 +787,12 @@ h1 {
     flex-direction: column;
   }
 }
+
+.policy-ranking { margin: 10px 0; font-size: 13px; overflow-wrap: anywhere; }
+.policy-ranking summary { cursor: pointer; font-weight: 650; }
+.policy-ranking ol { list-style: none; margin: 8px 0; padding: 0; max-height: 340px; overflow: auto; }
+.policy-ranking li { padding: 8px 10px; margin-bottom: 6px; border-left: 3px solid #94a3b8; background: rgba(148,163,184,.09); }
+.policy-ranking li.is-cited { border-color: #0d9488; background: rgba(13,148,136,.09); }
+.policy-ranking li div { display: flex; justify-content: space-between; gap: 8px; }
+.policy-ranking li span { flex-shrink: 0; }
+.policy-ranking small { display: block; line-height: 1.6; margin-top: 3px; }

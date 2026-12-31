@@ -27,7 +27,8 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const chat = computed(() => ['chat','order-support'].includes(route.name))
-const pageTitle = computed(() => ({ request: '申请售后', case: '售后详情', cases: '我的售后', chat: '人工客服', 'order-support': '人工客服' })[route.name])
+const chatTitle = ref('青橙客服')
+const pageTitle = computed(() => ({ request: '申请售后', case: '售后详情', cases: '我的售后', chat: chatTitle.value, 'order-support': chatTitle.value })[route.name])
 const typeOptions = computed(() => (eligibility.value?.options ?? []).map(item => item.type))
 const canApply = computed(() => typeOptions.value.length > 0)
 const deadline = computed(() => eligibility.value?.deadlineAt || order.value?.afterSaleDeadlineAt)
@@ -169,7 +170,7 @@ async function updateSale(action, body) {
   <h1 class="page-title">{{ pageTitle }}</h1>
   <div class="account-layout">
     <AccountSidebar />
-    <BuyerChat v-if="chat" :key="route.fullPath" :order-no="route.name === 'chat' ? route.params.id : undefined"
+    <BuyerChat v-if="chat" @title="chatTitle = $event" :key="route.fullPath" :order-no="route.name === 'chat' ? route.params.id : undefined"
       :request-id="typeof route.query.requestId === 'string' ? route.query.requestId : undefined" />
     <section v-else class="panel stack">
       <p v-if="error" role="alert">{{ error }} <button type="button" class="btn outline" @click="load()">刷新</button></p>
@@ -208,7 +209,7 @@ async function updateSale(action, body) {
         </form>
         <p v-else>{{ unavailableMessage }}</p>
         <RouterLink v-if="!canApply" :to="{ name: 'cases' }">查看我的售后 →</RouterLink>
-        <RouterLink :to="{ name: 'chat', params: { id: order.orderNo } }">联系人工客服 →</RouterLink>
+        <RouterLink :to="{ name: 'chat', params: { id: order.orderNo } }">联系客服 →</RouterLink>
       </template>
       <template v-else-if="sale">
         <h2>{{ refundLabel(sale.status) }}</h2>
@@ -240,7 +241,7 @@ async function updateSale(action, body) {
         <p v-if="sale.refundedAt">退款完成时间　{{ localTime(sale.refundedAt) }}</p>
         <div class="actions">
           <button class="btn outline" @click="load()">刷新进度</button>
-          <RouterLink v-if="sale.orderNo" class="btn outline" :to="{ name: 'chat', params: { id: sale.orderNo }, query: { requestId: sale.requestId } }">联系人工客服</RouterLink>
+          <RouterLink v-if="sale.orderNo" class="btn outline" :to="{ name: 'chat', params: { id: sale.orderNo }, query: { requestId: sale.requestId } }">联系客服</RouterLink>
         </div>
       </template>
     </section>

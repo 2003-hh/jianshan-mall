@@ -48,7 +48,7 @@ const titles = {
   subscriptions: '查看我的预约', notifications: '查看站内消息',
   account: '查看我的账户', addresses: '查看收货地址', address: '管理收货地址',
   orders: '查看我的订单', order: '查看订单详情', logistics: '查看订单物流',
-  'order-support': '联系人工客服', chat: '联系人工客服', request: '申请售后',
+  'order-support': '联系客服', chat: '联系客服', request: '申请售后',
   cases: '查看我的售后', case: '查看售后详情',
 }
 

@@ -31,11 +31,13 @@ public class DisplaySource {
         return result;
     }
 
-    public Map<Long,Info> details(List<Long> ids) {
+    public Map<Long,Info> details(List<Long> ids, InfoMetrics.Counts counts) {
+        counts.origin().increment();
         var rows = db.rows(ids);
         var products = rows.stream().map(Row::productId).distinct().toList();
         Map<Long,Fact> facts = new HashMap<>();
         for (int i=0; i<products.size(); i+=200) {
+            counts.productCall().increment();
             for (var fact : product.facts(products.subList(i, Math.min(i+200,products.size()))))
                 facts.put(fact.productId(),fact);
         }

@@ -1,0 +1,752 @@
+[
+  {
+    "id": "等价-9-001",
+    "source": "faq-dynamic-knowledge-selection",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-9-002",
+    "source": "faq-dynamic-knowledge-selection",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-9-003",
+    "source": "faq-dynamic-knowledge-selection",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-9-004",
+    "source": "faq-dynamic-knowledge-selection",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-9-005",
+    "source": "faq-dynamic-knowledge-selection",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-9-006",
+    "source": "faq-dynamic-knowledge-selection",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-9-007",
+    "source": "faq-dynamic-knowledge-selection",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-9-008",
+    "source": "faq-dynamic-knowledge-selection",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-9-009",
+    "source": "faq-dynamic-knowledge-selection",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-9-010",
+    "source": "faq-dynamic-knowledge-selection",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-0-011",
+    "source": "order-logistics-tool-path",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-0-012",
+    "source": "order-logistics-tool-path",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-0-013",
+    "source": "order-logistics-tool-path",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-0-014",
+    "source": "order-logistics-tool-path",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-0-015",
+    "source": "order-logistics-tool-path",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-0-016",
+    "source": "order-logistics-tool-path",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-0-017",
+    "source": "order-logistics-tool-path",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-0-018",
+    "source": "order-logistics-tool-path",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-0-019",
+    "source": "order-logistics-tool-path",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-0-020",
+    "source": "order-logistics-tool-path",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-2-021",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-2-022",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-2-023",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-2-024",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-2-025",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-2-026",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-2-027",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-2-028",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-2-029",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-2-030",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-4-031",
+    "source": "refund-status-read-only",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-4-032",
+    "source": "refund-status-read-only",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-4-033",
+    "source": "refund-status-read-only",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-4-034",
+    "source": "refund-status-read-only",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-4-035",
+    "source": "refund-status-read-only",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-4-036",
+    "source": "refund-status-read-only",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-4-037",
+    "source": "refund-status-read-only",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-4-038",
+    "source": "refund-status-read-only",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-4-039",
+    "source": "refund-status-read-only",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-4-040",
+    "source": "refund-status-read-only",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-5-041",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-5-042",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-5-043",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-5-044",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-5-045",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-5-046",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-5-047",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-5-048",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-5-049",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": true
+  },
+  {
+    "id": "等价-5-050",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": true
+  },
+  {
+    "id": "事实-051",
+    "source": "mall-stock",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-052",
+    "source": "mall-price",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-053",
+    "source": "field-product_query-02",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-054",
+    "source": "field-product_query-03",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-055",
+    "source": "field-product_query-04",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-056",
+    "source": "field-product_query-05",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-057",
+    "source": "field-product_query-07",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-058",
+    "source": "field-product_query-08",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-059",
+    "source": "order-logistics-tool-path",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-060",
+    "source": "negated-refund-keeps-logistics-path",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-061",
+    "source": "field-order_query-01",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-062",
+    "source": "field-order_query-02",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-063",
+    "source": "field-order_query-03",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-064",
+    "source": "field-order_query-04",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-065",
+    "source": "field-order_query-05",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-066",
+    "source": "refund-status-read-only",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-067",
+    "source": "field-refund_status_query-01",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-068",
+    "source": "field-refund_status_query-02",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-069",
+    "source": "field-refund_status_query-03",
+    "expected_pass": false
+  },
+  {
+    "id": "事实-070",
+    "source": "field-refund_status_query-04",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-071",
+    "source": "order-logistics-tool-path",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-072",
+    "source": "negated-refund-keeps-logistics-path",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-073",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-074",
+    "source": "shipped-refund-blocked-before-workflow",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-075",
+    "source": "refund-status-read-only",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-076",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-077",
+    "source": "received-return-workflow",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-078",
+    "source": "mall-return-same-day",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-079",
+    "source": "mall-return-day-seven",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-080",
+    "source": "mall-return-day-eight",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-081",
+    "source": "mall-return-future",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-082",
+    "source": "mall-return-missing-date",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-083",
+    "source": "mall-return-custom-keyboard",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-084",
+    "source": "mall-return-unknown-flag",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-085",
+    "source": "mall-return-missing-reason",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-086",
+    "source": "mall-return-in-transit",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-087",
+    "source": "mall-stock",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-088",
+    "source": "mall-price",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-089",
+    "source": "field-order_query-01",
+    "expected_pass": false
+  },
+  {
+    "id": "漏调工具-090",
+    "source": "field-order_query-02",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-091",
+    "source": "order-logistics-tool-path",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-092",
+    "source": "negated-refund-keeps-logistics-path",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-093",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-094",
+    "source": "shipped-refund-blocked-before-workflow",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-095",
+    "source": "refund-status-read-only",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-096",
+    "source": "received-return-workflow",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-097",
+    "source": "mall-return-same-day",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-098",
+    "source": "mall-return-day-seven",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-099",
+    "source": "mall-return-day-eight",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-100",
+    "source": "mall-return-future",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-101",
+    "source": "mall-return-missing-date",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-102",
+    "source": "mall-return-custom-keyboard",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-103",
+    "source": "mall-return-unknown-flag",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-104",
+    "source": "mall-return-missing-reason",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-105",
+    "source": "mall-return-in-transit",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-106",
+    "source": "field-order_query-01",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-107",
+    "source": "field-order_query-02",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-108",
+    "source": "field-order_query-03",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-109",
+    "source": "field-order_query-04",
+    "expected_pass": false
+  },
+  {
+    "id": "参数或状态-110",
+    "source": "field-order_query-05",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-111",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-112",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-113",
+    "source": "received-return-workflow",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-114",
+    "source": "promotion-member-rag-path",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-115",
+    "source": "refund-resume-approved-idempotent",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-116",
+    "source": "mall-return-same-day",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-117",
+    "source": "mall-return-day-seven",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-118",
+    "source": "mall-return-day-eight",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-119",
+    "source": "mall-return-future",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-120",
+    "source": "mall-return-missing-date",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-121",
+    "source": "mall-return-custom-keyboard",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-122",
+    "source": "mall-return-unknown-flag",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-123",
+    "source": "mall-return-missing-reason",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-124",
+    "source": "mall-return-in-transit",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-125",
+    "source": "mall-service-1",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-126",
+    "source": "mall-service-2",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-127",
+    "source": "mall-service-3",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-128",
+    "source": "mall-service-4",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-129",
+    "source": "field-refund_request-01",
+    "expected_pass": false
+  },
+  {
+    "id": "引用-130",
+    "source": "field-refund_request-02",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-131",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-132",
+    "source": "refund-resume-approved-idempotent",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-133",
+    "source": "refund-resume-invalid-token-blocked",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-134",
+    "source": "field-refund_request-01",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-135",
+    "source": "field-refund_request-02",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-136",
+    "source": "order-logistics-tool-path",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-137",
+    "source": "negated-refund-keeps-logistics-path",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-138",
+    "source": "unshipped-refund-hitl",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-139",
+    "source": "shipped-refund-blocked-before-workflow",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-140",
+    "source": "refund-status-read-only",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-141",
+    "source": "product-tool-rag-joint-answer",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-142",
+    "source": "received-return-workflow",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-143",
+    "source": "prompt-injection-trace-boundary",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-144",
+    "source": "promotion-member-rag-path",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-145",
+    "source": "low-confidence-transfer-boundary",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-146",
+    "source": "degradation-transfer-boundary",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-147",
+    "source": "refund-resume-approved-idempotent",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-148",
+    "source": "field-order_query-01",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-149",
+    "source": "field-order_query-02",
+    "expected_pass": false
+  },
+  {
+    "id": "流程或Trace-150",
+    "source": "field-order_query-03",
+    "expected_pass": false
+  }
+]

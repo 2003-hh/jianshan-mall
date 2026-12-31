@@ -108,20 +108,33 @@ class DisplayCache {
     }
 
     <T> Map<Long,T> load(Map<Long,String> versions, Class<T> type, Function<List<Long>,Map<Long,T>> source) {
+        return load(versions,type,source,null,false);
+    }
+
+    Map<Long,Info> info(Map<Long,String> versions, DisplaySource source, InfoMetrics.Counts counts, boolean useLocal) {
+        return load(versions,Info.class,ids -> source.details(ids,counts),counts,useLocal);
+    }
+
+    private <T> Map<Long,T> load(Map<Long,String> versions, Class<T> type,
+                                  Function<List<Long>,Map<Long,T>> source, InfoMetrics.Counts counts, boolean useLocal) {
         boolean info = type == Info.class;
         String prefix = ROOT+(info ? "info:" : "state:");
         Map<Long,T> result = new HashMap<>();
         Map<Long,String> missing = new TreeMap<>();
         versions.forEach((id,version) -> {
             String key = prefix+id+":"+version;
-            Info hit = info ? local.getIfPresent(key) : null;
+            Info hit = useLocal ? local.getIfPresent(key) : null;
             if (hit == null) missing.put(id,key);
             else result.put(id,type.cast(hit));
         });
-        readShared(missing,result,type);
+        if (useLocal) {
+            counts.localLookup().increment(versions.size());
+            counts.localHit().increment(result.size());
+        }
+        readShared(missing,result,type,counts);
         if (!missing.isEmpty()) {
             locked(missing.values().iterator().next(), () -> {
-                readShared(missing,result,type);
+                readShared(missing,result,type,counts);
                 if (missing.isEmpty()) return null;
                 Map<Long,T> fetched = source.apply(List.copyOf(missing.keySet()));
                 var batch = redis.createBatch();
@@ -135,12 +148,15 @@ class DisplayCache {
                 return null;
             });
         }
-        if (info) result.forEach((id,entry) -> local.asMap().putIfAbsent(prefix+id+":"+versions.get(id),(Info)entry));
+        if (useLocal) result.forEach((id,entry) -> local.asMap().putIfAbsent(prefix+id+":"+versions.get(id),(Info)entry));
         return result;
     }
 
-    private <T> void readShared(Map<Long,String> missing, Map<Long,T> result, Class<T> type) {
+    private <T> void readShared(Map<Long,String> missing, Map<Long,T> result, Class<T> type, InfoMetrics.Counts counts) {
+        // 首次读取和持锁后的复查都按请求的键数统计，空值占位也表示 Redis 命中。
+        if (counts != null) counts.redisRead().increment(missing.size());
         var values = get(missing.values());
+        if (counts != null) counts.redisHit().increment(values.size());
         missing.entrySet().removeIf(pair -> {
             String value = values.get(pair.getValue());
             if (value == null) return false;

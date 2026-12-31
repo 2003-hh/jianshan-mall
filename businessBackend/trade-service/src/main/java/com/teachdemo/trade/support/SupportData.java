@@ -12,11 +12,15 @@ public final class SupportData {
     public record Transfer(String targetSeatId, String note, Long version) {}
     public record Conversation(long id, String status, String ownerId, String ownerName, String buyerName,
                                long roundNo, Instant queuedAt, long lastSeq, long lastReadSeq, long unreadCount,
-                               boolean needsReply, long version, Instant updatedAt) {}
+                               boolean needsReply, long version, Instant updatedAt,boolean aiEnabled,boolean aiReplyPending,
+                               String handoffReason,Instant handoffAt) {}
+    public record Handoff(Long roundNo) {}
     public record OrderCard(String orderNo, String status, String payable) {}
     public record AfterSaleCard(String requestId, String orderNo, String status) {}
     public record Message(long seq, String senderRole, String senderName, String clientMessageId, String body, Instant createdAt,
-                          OrderCard orderCard, AfterSaleCard afterSaleCard) {}
+                          OrderCard orderCard, AfterSaleCard afterSaleCard,Long replyToSeq,Draft afterSaleDraft) {}
+    public record Draft(long draftId,long version,String orderNo,String productName,String type,String reasonCode,
+                        String reasonLabel,String note,String amount,String status,Instant expiresAt,String requestId) {}
     public record Messages(List<Message> items, boolean hasMore) {}
     public record Seat(String adminUserId, String displayName, String availability, int capacity, int occupied,
                        long version) {}

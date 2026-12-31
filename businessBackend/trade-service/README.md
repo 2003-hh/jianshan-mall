@@ -251,3 +251,37 @@ JSON 成功响应采用 `{success:true,code:"OK",message:"success",data:…}`。
 已有库在前一版客服超时迁移基础上执行 database/add-support-seat-check.sql，重启 trade-service。新库使用 schema.sql。接口、WebSocket 事件及配置不变。
 
 上线、重连、接待结束、转接、超时和分配按涉及坐席的 SERVING 会话数校正。保留启动恢复。仅有买家排队且找不到可用名额时，原恢复任务按在线坐席编号轮换，每分钟全实例合计最多 8 人一批。每人单独短事务复核，队列忙时跳过，后续轮换再处理。发现空位后立即尝试匹配，余下名额沿用正常派单流程。
+
+## 智能客服接入
+
+已有库先完成原人工客服超时与坐席校正迁移，再执行 database/add-support-ai.sql。空库使用 database/schema.sql。旧消息不重写。首期单实例部署，使用现有 MALL_SESSION、CSRF、客服 WebSocket 和增量消息接口。
+
+| trade-service 环境变量 | 默认值或用途 |
+|---|---|
+| SUPPORT_AI_ENABLED | false。配置好两个上游后设置 true 并重启交易服务 |
+| SUPPORT_DELEGATION_URL | http://127.0.0.1:8082/internal/agent/delegations |
+| SUPPORT_AGENT_URL | http://127.0.0.1:8000/internal/support/chat |
+| SUPPORT_DELEGATION_TOKEN | 与 mall-service 同名密钥，仅通过环境配置 |
+| SUPPORT_AGENT_TOKEN | 与 agentBackend 同名密钥，独立于委托密钥 |
+| SUPPORT_DELEGATION_CONNECT_SECONDS / SUPPORT_AGENT_CONNECT_SECONDS | 各 3 秒 |
+| SUPPORT_DELEGATION_TIMEOUT_SECONDS / SUPPORT_AGENT_TIMEOUT_SECONDS | 5 / 60 秒，合计应给 90 秒恢复期限留出排队时间 |
+
+只在新一轮买家发言后启动 AI，打开会话不推理。明确发送“转人工”直接排队。已在人工队列、接待或留言中的会话沿用原流程。关闭开关后已有 AI 会话在下次买家发言或处理未完成任务时转人工。无待回复的 AI 会话闲置 30 分钟结束。重启丢失的待回复任务最迟在达到 90 秒后的恢复扫描转人工，不重发推理。过期委托提示重新登录。转接不执行任何退款或工作流审批。
+
+### 前端对接
+
+POST /api/mall/support/conversations/{id}/messages 仍返回买家消息。等候时允许继续发送。收到 MESSAGE_CREATED 补拉消息，收到 CONVERSATION_CHANGED 重读会话。断线重连补拉两者，按 seq 去重。以下示例只列 data 关键字段。
+
+GET /api/mall/support/conversations/1001
+
+    {"id":1001,"roundNo":3,"status":"AI_SERVING","aiEnabled":true,"aiReplyPending":true,"lastSeq":15,"version":9,"needsReply":false}
+
+GET /api/mall/support/conversations/1001/messages?afterSeq=15
+
+    {"items":[{"seq":16,"senderRole":"AI","senderName":"见山智能客服","body":"请问您想查询哪笔订单？","replyToSeq":15,"createdAt":"2026-12-29T12:00:10Z"}],"hasMore":false}
+
+POST /api/mall/support/conversations/1001/handoff，传 {"roundNo":3}，返回最新会话。重复点击同轮 WAITING 或 SERVING 不重复排队，409 SUPPORT_ROUND_CHANGED 时刷新。尚未发言时通过原消息接口发送“转人工”。
+
+    {"id":1001,"roundNo":3,"status":"WAITING","aiEnabled":true,"aiReplyPending":false,"handoffReason":"USER_REQUEST","handoffAt":"2026-12-29T12:00:20Z","lastSeq":17,"version":11,"needsReply":true}
+
+有可用坐席时可直接返回 SERVING。人工端继续用原消息列表，AI 正文按纯文本展示。handoffReason 可为 USER_REQUEST、LOW_CONFIDENCE、POLICY_EXCEPTION、HIGH_RISK_OPERATION、BUSINESS_UNAVAILABLE、AGENT_TIMEOUT、AGENT_UNAVAILABLE。内部 trace、工作流编号和委托不返回浏览器。

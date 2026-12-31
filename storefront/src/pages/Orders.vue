@@ -115,7 +115,7 @@ function reserveTab() {
   const tab = window.open('about:blank', '_blank')
   if (tab) {
     tab.opener = null
-    tab.document.title = '见山商城 · 正在打开支付宝'
+    tab.document.title = '青橙优选 · 正在打开支付宝'
     tab.document.body.textContent = '正在核对订单，请稍候…'
   }
   return tab
@@ -556,7 +556,7 @@ async function cancelOrder() {
           <p v-if="!order.canRequestRefund && order.paymentStatus === 'PAID'">
             {{ order.afterSaleDeadlineAt && Date.parse(order.afterSaleDeadlineAt) <= Date.now() ? '已超过售后申请期限。' : '当前订单暂无可发起的售后申请。' }}
           </p>
-          <RouterLink class="text-button" :to="{ name: 'chat', params: { id: order.orderNo } }">联系人工客服 →</RouterLink>
+          <RouterLink class="text-button" :to="{ name: 'chat', params: { id: order.orderNo } }">联系客服 →</RouterLink>
         </template>
         <p v-if="receiptError" role="alert">{{ receiptError }}</p>
         <button v-if="order.canConfirmReceipt" class="btn wide" :disabled="confirming" @click="receiptDialog.showModal()">确认收货</button>

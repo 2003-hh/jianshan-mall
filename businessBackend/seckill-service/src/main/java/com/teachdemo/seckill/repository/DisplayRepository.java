@@ -7,6 +7,8 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface DisplayRepository {
+    record Window(long id,java.time.LocalDateTime start,java.time.LocalDateTime end) {}
+    List<Window> windows(@Param("ids") List<Long> ids);
     List<Long> page(long offset, int size);
     long count();
     List<Row> rows(@Param("ids") List<Long> ids);

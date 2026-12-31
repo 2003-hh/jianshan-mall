@@ -52,3 +52,18 @@ seckill:
   user-limit:
     capacity: ${SECKILL_USER_CAPACITY:2}
     rate: ${SECKILL_USER_RATE:2}
+
+management:
+  server:
+    address: 127.0.0.1
+    port: 18086
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

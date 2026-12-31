@@ -1,0 +1,6 @@
+.mall-connection,.mall-orders { padding: 16px 20px; border: 1px solid #ccdeda; border-radius: 14px; background: #f6fbfa; color: #153e38; }
+.mall-connection { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+.mall-connection p,.mall-orders p { font-size:14px; margin:6px 0; }
+.mall-connection [role=alert] { color:#a13420; }
+.mall-connection button,.mall-orders button { background:#14695b; color:white; padding:10px 14px; border:0; border-radius:8px; cursor:pointer; }
+.mall-orders button { display:block; background:white; color:#14695b; margin-top:8px; max-width:100%; overflow-wrap:anywhere; }

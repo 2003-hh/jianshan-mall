@@ -215,17 +215,17 @@ async function updateAddress(id, remove) {
   <div v-if="auth" class="auth">
     <figure>
       <img
-        :src="register ? '/products/automatic-espresso-machine.png' : '/products/noise-cancelling-earbuds.png'"
+        :src="register ? '/products/qc-signup.webp' : '/products/qc-login.webp'"
         alt="本期精选商品"
       >
       <figcaption>
-        <b>{{ register ? '咖啡工坊全自动咖啡机' : '降噪蓝牙耳机' }}</b><br>
+        <b>{{ register ? '星河 Pad S 学习平板' : '声境 Air Pro 主动降噪耳机' }}</b><br>
         <small>本期精选</small>
       </figcaption>
     </figure>
 
     <form class="stack" @submit.prevent="signIn">
-      <h1>{{ register ? '创建账户' : '登录见山商城' }}</h1>
+      <h1>{{ register ? '创建账户' : '登录青橙优选' }}</h1>
       <p>{{ loginPrompt }}</p>
       <p v-if="route.query.retry === '1'" role="status">暂时无法检查会话。<button type="button" class="text-button" :disabled="busy" @click="retrySession">重试</button></p>
 

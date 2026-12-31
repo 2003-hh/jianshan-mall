@@ -22,6 +22,7 @@ public final class AfterSaleData {
                        String type, String reasonCode, String buyerNote, String supplementNote,
                        Instant requestedDeadlineAt, ReturnAddress returnAddress, String returnCarrier,
                        String returnTrackingNo, Instant returnReceivedAt, String returnNote, Boolean restock,
-                       List<String> actions, List<String> reviewActions, Map<String,List<Reason>> reviewReasonOptions) {}
+                       List<String> actions, List<String> reviewActions, Map<String,List<Reason>> reviewReasonOptions,
+                       String source, Long conversationId, String workflowId) {}
     public record Page(List<View> items, long total, int page, int size) {}
 }

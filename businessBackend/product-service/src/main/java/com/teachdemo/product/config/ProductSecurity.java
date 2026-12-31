@@ -26,7 +26,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Configuration
 class ProductSecurity {
     @Bean
-    SecurityFilterChain security(HttpSecurity http, ObjectMapper json, AdminSessionVerifier verifier) throws Exception {
+    SecurityFilterChain security(HttpSecurity http, @org.springframework.beans.factory.annotation.Value("${management.server.port}") int managementPort, ObjectMapper json, AdminSessionVerifier verifier) throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
         var adminPaths = new OrRequestMatcher(paths.matcher("/api/admin/products/**"),
             paths.matcher("/api/admin/product-categories/**"));
@@ -63,6 +63,8 @@ class ProductSecurity {
             }, AuthorizationFilter.class)
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .requestMatchers(request -> request.getLocalPort()==managementPort
+                    && "GET".equals(request.getMethod()) && "/actuator/prometheus".equals(request.getRequestURI())).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/mall/products", "/api/mall/products/**",
                     "/api/mall/product-categories", "/actuator/health").permitAll()
                 .requestMatchers(HttpMethod.POST, "/internal/trade/products").permitAll()

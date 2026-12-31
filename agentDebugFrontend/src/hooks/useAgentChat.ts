@@ -16,22 +16,21 @@ import type {
   EvalRunResponse,
   FeedbackSubmitResponse,
   ReasoningView,
-  RuntimeOrderContextResponse,
   TraceEvent,
 } from "../types/api";
 
-const AGENT_BASE_URL = import.meta.env.VITE_AGENT_BASE_URL ?? "http://localhost:8000";
-const ECOMMERCE_BASE_URL = import.meta.env.VITE_ECOMMERCE_BASE_URL ?? "http://localhost:8081";
+const AGENT_BASE_URL = import.meta.env.VITE_AGENT_BASE_URL ?? "http://127.0.0.1:8000";
+const ECOMMERCE_BASE_URL = import.meta.env.VITE_ECOMMERCE_BASE_URL ?? "http://127.0.0.1:8081";
 
 const DEFAULT_AGENT_CAPABILITIES: AgentCapabilityManifest = {
   schema_version: "agent_capabilities_v1",
-  lesson: {
+  service: {
     id: "default-agent",
     title: "默认 Agent",
     summary: "目标 Agent 未提供能力声明时，调试后台只保留最小聊天入口。",
   },
   agent: {
-    name: "小哲电商客服 Agent",
+    name: "青橙优选 · 智能售后服务 Agent",
     version: "default",
   },
   endpoints: {
@@ -61,7 +60,7 @@ const DEFAULT_AGENT_CAPABILITIES: AgentCapabilityManifest = {
 
 const welcomeMessage: ConversationMessage = {
   role: "assistant",
-  content: "欢迎来到小哲电商客服 Agent 调试后台。请选择当前课程示例，或输入本课支持的问题观察响应。",
+  content: "欢迎来到青橙优选 · 智能售后服务 Agent 调试后台。可选择示例，或直接查询商品、订单物流和售后政策。",
 };
 
 const initialConversationMessages: Record<string, ConversationMessage[]> = {};
@@ -71,7 +70,7 @@ const initialUsers: DemoUser[] = [
     profile: { userId: "U1001", nickname: "张三", memberLevel: "gold", riskLevel: "low" },
     preferences: {
       userId: "U1001",
-      preferredCategories: "耳机,充电器",
+      preferredCategories: "消费电子,数码",
       preferredDelivery: "顺丰速运",
       budgetMin: 200,
       budgetMax: 800,
@@ -82,7 +81,7 @@ const initialUsers: DemoUser[] = [
     profile: { userId: "U1002", nickname: "李四", memberLevel: "silver", riskLevel: "low" },
     preferences: {
       userId: "U1002",
-      preferredCategories: "音箱,户外数码",
+      preferredCategories: "智能家居,个护",
       preferredDelivery: "普通快递",
       budgetMin: 100,
       budgetMax: 500,
@@ -118,38 +117,14 @@ function createConversationState(userId: string): UserConversationState {
   };
 }
 
-async function loadCourseRuntimeContext(userId: string): Promise<Record<string, unknown>> {
-  try {
-    const response = await fetch(
-      `${ECOMMERCE_BASE_URL}/api/course-debug/users/${encodeURIComponent(userId)}/order-context`,
-    );
-    if (!response.ok) {
-      return {
-        currentPage: "AGENT_WORKBENCH",
-        currentUserOrders: [],
-        currentUserOrdersTruncated: true,
-      };
-    }
-    const envelope = (await response.json()) as { data?: RuntimeOrderContextResponse };
-    if (!envelope.data || !Array.isArray(envelope.data.orders)) {
-      return {
-        currentPage: "AGENT_WORKBENCH",
-        currentUserOrders: [],
-        currentUserOrdersTruncated: true,
-      };
-    }
-    return {
-      currentPage: "AGENT_WORKBENCH",
-      currentUserOrders: envelope.data.orders,
-      currentUserOrdersTruncated: envelope.data.truncated === true,
-    };
-  } catch {
-    return {
-      currentPage: "AGENT_WORKBENCH",
-      currentUserOrders: [],
-      currentUserOrdersTruncated: true,
-    };
-  }
+type MallAccount = { userId: string; nickname: string; orders: string[] };
+
+async function delegate(preview = false): Promise<MallAccount & { grant: string }> {
+  const response = await fetch(`/api/agent/delegate?preview=${preview}`, {
+    method: "POST", credentials: "same-origin", cache: "no-store",
+  });
+  if (!response.ok) throw new Error("连接失败，请在同一浏览器、同一主机名下登录青橙优选，再重新连接。");
+  return (await response.json()).data;
 }
 
 export function useAgentChat() {
@@ -172,6 +147,42 @@ export function useAgentChat() {
   const [agentCapabilities, setAgentCapabilities] = useState<AgentCapabilityManifest>(DEFAULT_AGENT_CAPABILITIES);
   const [capabilitiesError, setCapabilitiesError] = useState<string | undefined>();
   const isSendingRef = useRef(false);
+
+  const [mall, setMall] = useState<MallAccount>();
+  const [connectionError, setConnectionError] = useState("");
+  const [connecting, setConnecting] = useState(false);
+
+  async function connectMall() {
+    setConnecting(true);
+    setConnectionError("");
+    try {
+      const { userId, nickname, orders } = await delegate(true);
+      const key = "mall:" + userId;
+      setMall({ userId, nickname, orders });
+      setConversationByUser(current => ({ ...current, [key]: createConversationState(key) }));
+      setSelectedUserId(key);
+    } catch (error) {
+      setConnectionError(error instanceof Error ? error.message : "商城连接失败");
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  function disconnectMall() {
+    setMall(undefined);
+    setConnectionError("");
+    selectUser(users[0].profile.userId);
+  }
+
+  async function requestHeaders(): Promise<Record<string, string>> {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (mall) {
+      const auth = await delegate();
+      if (auth.userId !== mall.userId) throw new Error("商城账号已切换，请重新连接。");
+      headers["X-Agent-Grant"] = auth.grant;
+    }
+    return headers;
+  }
 
   const selectedUser = useMemo(
     () => users.find((user) => user.profile.userId === selectedUserId) ?? users[0],
@@ -281,16 +292,12 @@ export function useAgentChat() {
     }));
 
     try {
-      // 课程调试后台用安全摘要模拟可信运行时注入；生产商城仍由登录态客服网关构造 Runtime Context。
-      const runtimeContext = isAgentFeatureEnabled(agentCapabilities, "runtime_context")
-        ? await loadCourseRuntimeContext(userId)
-        : undefined;
       const chatResponse = await fetch(`${AGENT_BASE_URL}/chat`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await requestHeaders(), credentials: "omit",
         body: JSON.stringify({
           session_id: sessionId,
-          runtime_user_id: userId,
+          runtime_user_id: mall?.userId ?? userId,
           runtime_nickname: selectedUser.profile.nickname,
           runtime_member_level: selectedUser.profile.memberLevel,
           runtime_risk_level: selectedUser.profile.riskLevel,
@@ -301,7 +308,7 @@ export function useAgentChat() {
           })),
           reasoning_view: effectiveReasoningView,
           debug: true,
-          runtime_context: runtimeContext,
+          runtime_context: null,
         }),
       });
 
@@ -364,7 +371,7 @@ export function useAgentChat() {
     try {
       const resumeResponse = await fetch(`${AGENT_BASE_URL}/chat/resume`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await requestHeaders(), credentials: "omit",
         body: JSON.stringify({
           session_id: conversation.sessionId,
           workflow_id: workflow.workflow_id,
@@ -465,7 +472,7 @@ export function useAgentChat() {
     try {
       const feedbackResponse = await fetch(`${AGENT_BASE_URL}/feedback/submit`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await requestHeaders(), credentials: "omit",
         body: JSON.stringify({
           session_id: conversation.sessionId,
           case_id: "unshipped-refund-hitl",
@@ -497,7 +504,7 @@ export function useAgentChat() {
       return;
     }
 
-    const traceResponse = await fetch(`${AGENT_BASE_URL}/sessions/${sessionId}/trace`);
+    const traceResponse = await fetch(`${AGENT_BASE_URL}/sessions/${sessionId}/trace`, { headers: await requestHeaders(), credentials: "omit" });
     if (traceResponse.ok) {
       const traces = (await traceResponse.json()) as TraceEvent[];
       setConversationByUser((current) => {
@@ -508,6 +515,7 @@ export function useAgentChat() {
   }
 
   return {
+    mall, connectMall, disconnectMall, connecting, connectionError,
     users,
     selectedUser,
     selectedUserId,

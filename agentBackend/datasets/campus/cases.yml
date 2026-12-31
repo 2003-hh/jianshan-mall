@@ -1,0 +1,22 @@
+cases:
+- case_id: qc-audio
+  user_message: 声境 Air Pro 左耳没声音怎么办？
+  expected_signals: ["声道"]
+- case_id: qc-pen
+  user_message: 星河 Pencil 2 能在 Pad S 上使用吗？
+  expected_signals: ["Pad S"]
+- case_id: qc-keyboard
+  user_message: 键域 K98 定制键盘不喜欢能退吗？
+  expected_signals: ["定制"]
+- case_id: qc-dock
+  user_message: 键域 Dock 7 外接显示器没信号怎么办？
+  expected_signals: ["视频"]
+- case_id: qc-power
+  user_message: 速能 GaN 65W 充电慢怎么办？
+  expected_signals: ["协议"]
+- case_id: qc-reserve
+  user_message: 秒杀预约后会自动购买吗？
+  expected_signals: ["自动购买"]
+- case_id: qc-receipt
+  user_message: 提前确认收货会缩短售后期吗？
+  expected_signals: ["不缩短"]

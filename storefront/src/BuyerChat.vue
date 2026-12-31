@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useStore } from './store.js'
 import { mallError } from './mallApi.js'
 import { useConversationHistory, useSupportEvents } from './supportSync.js'
-import { localTime, refundLabel } from './refundUi.js'
+import { localTime, refundLabel, refundTypes, reasonNames } from './refundUi.js'
 import { orderStatuses } from './orderApi.js'
 
 const props = defineProps({ orderNo: String, requestId: String })
@@ -85,7 +85,79 @@ let refreshAgain = false
 let pending
 let readSeq = 0
 const id = computed(() => conversation.value?.id)
-const flow = computed(() => queue.value?.status || conversation.value?.status)
+const flow = computed(() => conversation.value?.status)
+const workingDraft = ref(null)
+const draftNotice = ref({})
+const now = ref(Date.now())
+const draftLabels = { SUBMITTED:'已关联售后单', EXPIRED:'申请草稿已失效', CANCELLED:'已取消草稿', PENDING_CONFIRMATION:'待你确认' }
+const pendingDrafts = computed(() => messages.value.map(m => m.afterSaleDraft).filter(d => d?.status === 'PENDING_CONFIRMATION'))
+watch(pendingDrafts, (rows, _, cleanup) => {
+  now.value = Date.now()
+  const next = Math.min(...rows.map(d => Date.parse(d.expiresAt)).filter(t => t > now.value))
+  if (!Number.isFinite(next)) return
+  const timer = setTimeout(() => { now.value = Date.now(); void refresh() }, next - now.value + 50)
+  cleanup(() => clearTimeout(timer))
+})
+function draftState(row) {
+  if (row.status !== 'PENDING_CONFIRMATION') return row.status
+  return flow.value === 'AI_SERVING' && Date.parse(row.expiresAt) > now.value ? row.status : 'EXPIRED'
+}
+async function handleDraft(message, action) {
+  const row = message.afterSaleDraft
+  now.value = Date.now()
+  if (sending.value || workingDraft.value || draftState(row) !== 'PENDING_CONFIRMATION') return
+  workingDraft.value = row.draftId
+  draftNotice.value = {}
+  try {
+    const result = await request('/conversations/' + id.value + '/after-sale-drafts/' + row.draftId + '/' + action,
+      'POST', { version: row.version })
+    if (!active) return
+    const current = messages.value.find(m => m.seq === message.seq)
+    if (current && current.afterSaleDraft.version <= result.version) current.afterSaleDraft = result
+    draftNotice.value = { id: row.draftId, text: result.status === 'SUBMITTED'
+      ? '请查看售后进度。如已有在办申请，将沿用原单。' : '草稿已取消，不影响正式售后单。' }
+  } catch (failure) {
+    if (!active) return
+    draftNotice.value = { id: row.draftId, text: failure.status === 409
+      ? failure.message || '申请条件已变化，请重新核对。'
+      : mallError(failure, '操作结果暂未确认，请刷新后重试同一张卡片。') }
+  } finally {
+    await refresh()
+    workingDraft.value = null
+  }
+}
+const emit = defineEmits(['title'])
+const title = computed(() => {
+  if (flow.value === 'AI_SERVING') return '青橙智能客服'
+  if (!conversation.value) return '青橙客服'
+  return flow.value === 'ENDED' && conversation.value.aiEnabled ? '青橙智能客服' : '人工客服'
+})
+watch(title, value => emit('title', value), { immediate: true })
+
+function updateConversation(next, state) {
+  if (!active || next.id !== id.value || next.version < conversation.value.version) return
+  conversation.value = next
+  queue.value = state?.status === next.status ? state : null
+  calibrate(queue.value || next)
+}
+
+async function handoff() {
+  if (sending.value || flow.value !== 'AI_SERVING') return
+  sending.value = true
+  error.value = ''
+  try {
+    const next = await request('/conversations/' + id.value + '/handoff', 'POST', {
+      roundNo: conversation.value.roundNo,
+    })
+    updateConversation(next)
+  } catch (failure) {
+    if (active) error.value = failure.status === 409
+      ? '会话已变化，请查看最新接待状态。' : mallError(failure, '暂时无法转人工，请稍后重试。')
+  } finally {
+    await refresh()
+    sending.value = false
+  }
+}
 
 const seconds = ref(null)
 const countdown = computed(() => [Math.floor(seconds.value / 60), seconds.value % 60]
@@ -122,15 +194,13 @@ async function refresh() {
   refreshing = true
   try {
     const base = '/conversations/' + id.value
-    const [state, newest] = await Promise.all([
-      request(base + '/queue-status').then(state => {
-        if (active) calibrate(state)
-        return state
-      }),
+    const [current, state, newest] = await Promise.all([
+      request(base),
+      request(base + '/queue-status'),
       history.read(id.value),
     ])
     if (!active) return
-    queue.value = state
+    updateConversation(current, state)
     if (newest && Number(newest) > readSeq) {
       await request(base + '/read', 'PUT', { lastReadSeq: newest })
       readSeq = Number(newest)
@@ -152,7 +222,7 @@ async function open() {
     conversation.value = opened
     await refresh()
   } catch (failure) {
-    if (active) error.value = mallError(failure, '暂时无法打开人工客服。')
+    if (active) error.value = mallError(failure, '暂时无法打开客服会话。')
   } finally { if (active) loading.value = false }
 }
 
@@ -202,20 +272,24 @@ async function cancelQueue() {
 </script>
 
 <template>
-  <section class="panel stack buyer-support" aria-label="人工客服会话">
+  <section class="panel stack buyer-support" aria-label="客服会话">
     <header class="chat-head">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M3 14v-3a9 9 0 0 1 18 0v5a5 5 0 0 1-5 5h-3"/>
         <rect x="3" y="11" width="4" height="7" rx="2"/><rect x="17" y="11" width="4" height="7" rx="2"/>
         <path d="M9 13q3 3 6 0"/>
       </svg>
-      <h2>见山客服</h2>
+      <h2>{{ title }}</h2>
       <small :class="{ connected: connection === 'online' }">{{ connection === 'online' ? '实时连接' : '重连中 · 仍可发送' }}</small>
     </header>
     <p v-if="loading" role="status">正在打开会话…</p>
     <div v-if="error" role="alert">{{ error }} <button type="button" class="btn outline" @click="id ? refresh() : open()">重试同步</button></div>
     <template v-if="id">
-      <div v-if="flow === 'WAITING'" class="status waiting" role="status">
+      <div v-if="flow === 'AI_SERVING'" class="status waiting">
+        <span role="status">{{ conversation.aiReplyPending ? '正在回复，你可以继续补充' : '可以继续提问，或发送订单和售后卡片' }}</span>
+        <button type="button" class="text-button" :disabled="sending || !!workingDraft" @click="handoff">转人工客服</button>
+      </div>
+      <div v-else-if="flow === 'WAITING'" class="status waiting" role="status">
         <div>
           <strong>{{ queue?.position === 1 ? '你是下一位' : queue?.position ? '排在第 ' + queue.position + ' 位，前方 ' + queue.peopleAhead + ' 人' : '正在排队' }}</strong>
           <small>{{ queue?.servingSeatCount ?? 0 }} 名客服接待中 · {{ queue?.waitingCount ?? 0 }} 人排队<span v-if="queue?.onlineSeatCount === 0"> · 暂无客服可接入</span></small>
@@ -228,14 +302,34 @@ async function cancelQueue() {
         <small v-else-if="seconds === 0">正在确认接待状态…</small>
       </div>
       <p v-else-if="flow === 'LEFT_MESSAGE'" class="status" role="status">已为你保留留言，客服回复后可在这里查看。继续发送消息可重新排队。</p>
-      <p class="status" v-else-if="flow === 'ENDED'" role="status">本次接待已结束，聊天记录已保留。发送消息可重新咨询。</p>
+      <p class="status" v-else-if="flow === 'ENDED'" role="status">
+        {{ messages.length ? '上次接待已结束，发送消息可重新咨询。' : '发送消息即可开始咨询。' }}
+        <span v-if="conversation.aiEnabled">需要人工服务时，请发送“转人工”。</span>
+      </p>
       <p v-else class="status">发送消息即可开始咨询，也可以继续查看历史消息。</p>
       <button v-if="older" type="button" class="text-button" @click="previous">加载更早消息</button>
       <div class="chat-body">
       <ol ref="transcript" class="buyer-messages" aria-label="聊天记录">
         <li v-for="item in messages" :key="item.seq" :class="{ mine: item.senderRole === 'BUYER', system: item.senderRole === 'SYSTEM' }">
-          <small>{{ item.senderRole === 'BUYER' ? '我' : item.senderName || (item.senderRole === 'SYSTEM' ? '接待通知' : '客服') }} · {{ localTime(item.createdAt) }}</small>
+          <small>{{ { BUYER:'我', AI:'青橙智能客服', SYSTEM:'接待通知' }[item.senderRole] || item.senderName || '人工客服' }} · {{ localTime(item.createdAt) }}</small>
           <p v-if="item.body">{{ item.body }}</p>
+          <article v-for="row in item.afterSaleDraft ? [item.afterSaleDraft] : []" :key="row.draftId" class="application">
+            <strong>整单售后 · {{ draftLabels[draftState(row)] || '请刷新状态' }}</strong>
+            <b>{{ row.productName }}</b>
+            <small>订单 {{ row.orderNo }}</small>
+            <div>{{ refundTypes[row.type] }} · 申请金额 ¥{{ row.amount }}</div>
+            <div>原因　{{ row.reasonLabel || reasonNames[row.reasonCode] }}</div>
+            <div v-if="row.note" class="description">{{ row.note }}</div>
+            <template v-if="draftState(row) === 'PENDING_CONFIRMATION'">
+              <small>请在 {{ localTime(row.expiresAt) }} 前确认，提交后由商家审核。</small>
+              <div class="draft-actions">
+                <button class="btn" :disabled="sending || !!workingDraft" @click="handleDraft(item,'confirm')">确认提交申请</button>
+                <button class="text-button" :disabled="sending || !!workingDraft" @click="handleDraft(item,'cancel')">取消草稿</button>
+              </div>
+            </template>
+            <RouterLink v-if="row.status === 'SUBMITTED' && row.requestId" :to="{name:'case',params:{id:row.requestId}}">查看售后进度 →</RouterLink>
+            <span v-if="draftNotice.id === row.draftId" role="status">{{ draftNotice.text }} <button class="text-button" @click="refresh">刷新</button></span>
+          </article>
           <RouterLink v-if="item.orderCard" class="support-card" :to="{ name: 'order', params: { id: item.orderCard.orderNo } }">
             订单 {{ item.orderCard.orderNo }} <span v-if="item.orderCard.payable">· ¥{{ item.orderCard.payable }}</span> →
           </RouterLink>
@@ -316,6 +410,11 @@ async function cancelQueue() {
 .buyer-messages .system { align-self:center; align-items:center; text-align:center; gap:2px }
 .system p { font-size:13px; background:none; padding:0; color:var(--sub) }
 .support-card { padding:10px 14px; border:1px solid var(--line); border-radius:10px; font-size:14px; max-width:100% }
+.application { display:grid; gap:7px; width:min(360px,100%); padding:15px; border:1px solid var(--line); border-radius:12px; background:#fafbf8; font-size:14px }
+.application strong { color:var(--ink); padding-bottom:8px; border-bottom:1px solid var(--line) }
+.application .description { white-space:pre-wrap }
+.draft-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.draft-actions .btn { min-height:38px; padding:7px 12px; border-radius:8px }
 .composer { flex:none; margin:0 var(--pad) var(--pad); display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px; padding:12px; border:1px solid #cbd6cb; border-radius:13px; background:#fafbf8 }
 .composer:focus-within { border-color:#557864; box-shadow:0 0 0 3px #3655480c }
 .composer textarea { width:100%; min-height:40px; max-height:160px; line-height:24px; resize:none; overflow-y:auto; background:none; border:none; padding:8px 4px; outline:none }

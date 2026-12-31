@@ -18,7 +18,7 @@ spring:
   application:
     name: trade-service
   config:
-    import: "optional:nacos:trade-service.yaml"
+    import: "optional:nacos:trade-service.yaml,optional:file:../agentBackend/.jianshan/support-trade.properties"
   cloud:
     nacos:
       server-addr: ${NACOS_ADDRESS:127.0.0.1:8848}
@@ -62,3 +62,18 @@ trade:
     private-key-path: ${TRADE_ALIPAY_PRIVATE_KEY_PATH:}
     public-key: ${TRADE_ALIPAY_PUBLIC_KEY:}
     return-url: ${TRADE_ALIPAY_RETURN_URL:http://127.0.0.1:5174/orders}
+
+management:
+  server:
+    address: 127.0.0.1
+    port: 18085
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

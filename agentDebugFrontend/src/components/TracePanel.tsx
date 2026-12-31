@@ -59,7 +59,7 @@ export function TracePanel({
   onClarificationCandidateSelect,
   onResumeWorkflow,
 }: TracePanelProps) {
-  const [reviewerNote, setReviewerNote] = useState("课程演示：人工确认后提交模拟业务申请");
+  const [reviewerNote, setReviewerNote] = useState("人工确认后提交模拟业务申请");
   const reasoningView = selectedReasoningView;
   const visibleTraces = traces.slice(-10);
   const hookEvents = [
@@ -114,7 +114,7 @@ export function TracePanel({
                   ? "本轮没有拿到 reasoning_content。可能是当前路径未返回、模型或平台不支持 thinking/reasoning_content，或后端模型配置不可用。"
                   : "发送问题后，这里会展示模型返回的 reasoning_content。")}
             </span>
-            <small>课程环境使用测试数据，可以把它作为 CoT/Reasoning 教学素材；真实客服终端通常改为展示脱敏摘要和 trace，避免暴露内部规则、未验证假设、工具细节或用户敏感信息。</small>
+            <small>仅供内部调试，请勿向用户展示未脱敏的工具参数和内部记录。</small>
           </div>
         </div>
       ) : null}
@@ -568,6 +568,30 @@ function RagSection({
           />
         </div>
       ) : null}
+      {Array.isArray(rag?.rerank_candidates) && rag.rerank_candidates.length > 0 && (
+        <details className="policy-ranking" open>
+          <summary>元数据规则重排 · {rag.rerank_candidates.length} 条候选</summary>
+          <small>问题标签：{listValue(rag.rerank_tags) ?? "无"} · 规则分用于排序，不是概率</small>
+          <ol>
+            {rag.rerank_candidates.map((raw, index) => {
+              const item = asRecord(raw);
+              if (!item) return null;
+              const cited = item.selected === true;
+              return (
+                <li key={String(item.policy_id)} className={cited ? "is-cited" : ""}>
+                  <div>
+                    <strong>{index + 1}. {String(item.title)}</strong>
+                    <span>{cited ? "已引用" : item.eligible === false ? "条件不符" : "未引用"}</span>
+                  </div>
+                  <small>{String(item.policy_id)} · {listValue(item.tags)}</small>
+                  <small>召回 {Number(item.initial).toFixed(3)} → 规则分 {Number(item.score).toFixed(3)}</small>
+                  <small>{listValue(item.reasons) ?? "无规则加减分"}</small>
+                </li>
+              );
+            })}
+          </ol>
+        </details>
+      )}
       {response?.citations?.length ? (
         response.citations.map((citation, citationIndex) => (
           <div
@@ -797,7 +821,7 @@ function ApprovalSection({
               ["售后类型", workflowTypeLabel(workflow?.workflow_type)],
               ["订单状态", orderStatusLabel(workflow?.order_status ?? stringValue(asRecord(workflow?.frozen_fields)?.order_status))],
               ["支付状态", paymentStatusLabel(workflow?.payment_status)],
-              ["物流状态", orderStatusLabel(workflow?.logistics_status ?? stringValue(asRecord(workflow?.frozen_fields)?.logistics_status))],
+              ["物流状态", logisticsStatusLabel(workflow?.logistics_status ?? stringValue(asRecord(workflow?.frozen_fields)?.logistics_status))],
               ["风险说明", workflow?.risk_summary],
               ["workflow_id", workflow?.workflow_id],
               ["resume_token", maskToken(workflow?.resume_token)],
@@ -890,7 +914,7 @@ function CostSection({
             ["告警", warnings],
           ]}
         />
-        <small>这里是课程项目的单次请求估算，不是模型服务商账单、预算审批或 FinOps 平台。</small>
+        <small>这里是服务的单次请求估算，不是模型服务商账单、预算审批或 FinOps 平台。</small>
       </div>
       ) : null}
     </div>
@@ -1265,18 +1289,50 @@ function workflowTypeLabel(type?: string | null) {
 
 function orderStatusLabel(status?: string | null) {
   const labels: Record<string, string> = {
-    PENDING_PAYMENT: "待支付",
-    PAID: "已支付",
-    PENDING_SHIPMENT: "待发货",
-    PAID_PENDING_SHIPMENT: "待发货",
-    SHIPPED: "已发货",
-    DELIVERED: "已签收",
-    CANCELLED: "已取消",
-    REFUNDING: "退款处理中",
-    REFUNDED: "已退款",
-  };
-  return status ? labels[status] ?? status : undefined;
+    "CREATING": "创建中",
+    "CREATE_FAILED": "创建失败",
+    "CLOSING": "取消处理中",
+    "PENDING_PAYMENT": "待付款",
+    "PAID": "已支付",
+    "PENDING_PAYMENT_CONFIRMATION": "付款待确认",
+    "PENDING_SHIPMENT": "待发货",
+    "PAID_PENDING_SHIPMENT": "待发货",
+    "UNSHIPPED": "待发货",
+    "NOT_SHIPPED": "待发货",
+    "SHIPPED": "待收货",
+    "IN_TRANSIT": "运输中",
+    "DELIVERED": "已完成",
+    "SIGNED": "已签收",
+    "COMPLETED": "已完成",
+    "CANCELLED": "已取消",
+    "CANCELED": "已取消",
+    "REFUNDING": "退款处理中",
+    "REFUNDED": "已退款"
+};
+  return status ? labels[status.toUpperCase()] ?? "订单状态待核实" : undefined;
 }
+
+function logisticsStatusLabel(status?: string | null) {
+  const labels: Record<string, string> = {
+    "WAITING_PICKUP": "等待揽收",
+    "PICKED_UP": "已揽收",
+    "IN_TRANSIT": "运输中",
+    "OUT_FOR_DELIVERY": "派送中",
+    "SIGNED": "已签收",
+    "DELIVERED": "已送达",
+    "SHIPPED": "已发货",
+    "EXCEPTION": "物流异常",
+    "CANCELLED": "订单已取消",
+    "CANCELED": "订单已取消",
+    "PENDING_PAYMENT": "待付款，尚未发货",
+    "NOT_SHIPPED": "暂未发货",
+    "UNSHIPPED": "暂未发货",
+    "PENDING_SHIPMENT": "暂未发货",
+    "PAID_PENDING_SHIPMENT": "暂未发货"
+};
+  return status ? labels[status.toUpperCase()] ?? "暂无明确物流状态" : undefined;
+}
+
 
 function paymentStatusLabel(status?: string | null) {
   const labels: Record<string, string> = {

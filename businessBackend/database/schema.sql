@@ -188,6 +188,12 @@ CREATE TABLE support_conversation (
   last_human_role VARCHAR(16) NULL,
   last_human_at DATETIME(6) NULL,
   claimed_at DATETIME(6) NULL,
+  ai_start_seq BIGINT NULL,
+  ai_pending_seq BIGINT NULL,
+  ai_pending_at DATETIME(6) NULL,
+  handoff_reason VARCHAR(32) NULL,
+  handoff_at DATETIME(6) NULL,
+  KEY idx_support_ai(status,ai_pending_at,updated_at),
   KEY idx_support_timeout (status,last_human_at),
   KEY idx_support_queue (status,queued_at,queue_no),
   KEY idx_support_owner (owner_id,status,needs_reply,updated_at)
@@ -204,6 +210,13 @@ CREATE TABLE support_message (
   order_no VARCHAR(255) DEFAULT NULL,
   after_sale_request_id VARCHAR(255) DEFAULT NULL,
   created_at DATETIME(6) NOT NULL,
+  support_round BIGINT NULL, workflow_event_id VARCHAR(64) NULL,
+  UNIQUE KEY uk_notification(workflow_event_id), KEY idx_history(conversation_id,support_round,seq),
+  reply_to_seq BIGINT NULL,
+  agent_trace_id VARCHAR(255) NULL,
+  agent_intent VARCHAR(255) NULL,
+  workflow_id VARCHAR(255) NULL,
+  UNIQUE KEY uk_support_reply(conversation_id,reply_to_seq),
   UNIQUE KEY uk_support_message_seq (conversation_id,seq),
   UNIQUE KEY uk_support_message_client (conversation_id,sender_user_id,client_message_id),
   CONSTRAINT fk_support_message_conversation FOREIGN KEY (conversation_id) REFERENCES support_conversation(id)
@@ -497,4 +510,27 @@ CREATE TABLE IF NOT EXISTS user_notification (
  is_read TINYINT NOT NULL DEFAULT 0, created_at DATETIME(6) NOT NULL,
  UNIQUE KEY uk_notice_scene(user_id,activity_id,notice_type),
  KEY idx_notice_page(user_id,id), KEY idx_notice_unread(user_id,is_read)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS support_after_sale_draft (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY,
+ workflow_id VARCHAR(35) NOT NULL UNIQUE,
+ conversation_id BIGINT NOT NULL, round_no BIGINT NOT NULL, message_seq BIGINT NOT NULL,
+ buyer_id VARCHAR(255) NOT NULL, order_no VARCHAR(255) NOT NULL, product_name TEXT NOT NULL,
+ type VARCHAR(32) NOT NULL, reason_code VARCHAR(64) NOT NULL, reason_label VARCHAR(255) NOT NULL,
+ note VARCHAR(1000), amount DECIMAL(19,2) NOT NULL, payment_id BIGINT NOT NULL,
+ submission_key VARCHAR(64) NOT NULL UNIQUE, status VARCHAR(32) NOT NULL DEFAULT 'PENDING_CONFIRMATION',
+ version BIGINT NOT NULL DEFAULT 1, expires_at DATETIME(6) NOT NULL,
+ request_id VARCHAR(255), bound_request VARCHAR(255) UNIQUE, event_seq BIGINT NOT NULL DEFAULT 0,
+ created_at DATETIME(6) NOT NULL, UNIQUE KEY uk_draft_message(conversation_id,message_seq),
+ KEY idx_draft_expiry(status,expires_at), KEY idx_draft_order(conversation_id,status,order_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS support_workflow_event (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY, event_id VARCHAR(64) NOT NULL UNIQUE,
+ workflow_id VARCHAR(35) NOT NULL, event_seq BIGINT NOT NULL, event_type VARCHAR(40) NOT NULL,
+ request_id VARCHAR(255), request_status VARCHAR(32), review_note VARCHAR(255),
+ delivery VARCHAR(16) NOT NULL DEFAULT 'PENDING', attempts INT NOT NULL DEFAULT 0,
+ next_at DATETIME(6) NOT NULL, created_at DATETIME(6) NOT NULL, delivered_at DATETIME(6), last_error VARCHAR(64),
+ UNIQUE KEY uk_workflow_sequence(workflow_id,event_seq), KEY idx_delivery(delivery,next_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

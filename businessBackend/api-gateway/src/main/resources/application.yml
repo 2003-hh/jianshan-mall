@@ -57,3 +57,18 @@ seckill:
   ip-limit:
     capacity: ${SECKILL_IP_CAPACITY:60}
     rate: ${SECKILL_IP_RATE:30}
+
+management:
+  server:
+    address: 127.0.0.1
+    port: 18081
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

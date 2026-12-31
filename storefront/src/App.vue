@@ -32,7 +32,7 @@ watch(
   <header class="mast" :class="{ 'inner-mast': route.name !== 'home' }">
     <div class="wrap top">
       <RouterLink class="brand" to="/">
-        <span class="mark" aria-hidden="true"></span>见山商城
+        <span class="mark" aria-hidden="true"></span>青橙优选
       </RouterLink>
 
       <nav class="site-nav" aria-label="主导航">
@@ -64,7 +64,7 @@ watch(
   <LoginPrompt />
 
   <footer class="wrap foot">
-    <RouterLink to="/">见山商城</RouterLink>
+    <RouterLink to="/">青橙优选</RouterLink>
     <div>
       <RouterLink :to="{ name: 'order-support' }">联系客服</RouterLink>
       <RouterLink to="/after-sales">配送与售后</RouterLink>

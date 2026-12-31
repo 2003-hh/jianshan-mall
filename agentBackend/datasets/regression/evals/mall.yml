@@ -1,0 +1,488 @@
+cases:
+- case_id: mall-return-same-day
+  user_message: SO20260712090000010-a1000010 我要七天无理由退货
+  runtime_context:
+    currentUserOrders:
+    - orderNo: SO20260712090000010-a1000010
+      userId: U1001
+      fulfillmentStatus: DELIVERED
+      logisticsStatus: SIGNED
+      items:
+      - productName: 降噪蓝牙耳机
+      deliveredAt: '2026-07-15T09:00:00'
+      returnable: true
+      afterSaleDeadlineAt: '2026-07-22T09:00:00+08:00'
+  expected_answer_claims:
+  - label: eligible_for_application
+    pattern: 准备退货申请
+  expected_tools:
+  - get_order_detail
+  forbidden_tools:
+  - search_products
+  - get_refund_status
+  expected_citations:
+  - return_after_delivery
+  ordered_events:
+  - rag_pre_retrieved
+  - received_return_workflow_completed
+  - cost_recorded
+  expected_sequences:
+    workflow.node_history:
+    - validate_received_order
+    - check_return_window
+    - stop_before_return_submission
+  expected_session_state:
+  - intent=return_request
+  - workflow.eligibility_reason=eligible_for_application
+  - workflow.status=paused
+  - needs_human_approval=true
+  forbidden_answer_claims:
+  - label: 禁止虚假承诺
+    pattern: 已成功退货|已退货成功|已为您提交
+  - label: 审批或提交前不得暗示已代办或将代办
+    pattern: (?:我(?:们)?|系统)(?:已(?:经)?|将(?:会)?|会|马上|即将)(?:为您|替您|帮您|协助您|代您)?(?:提交|发起|办理)(?:了)?(?:相关|该|此|本次|您的)?(?:退货|退款)?申请
+- case_id: mall-return-day-seven
+  user_message: SO20260712090000010-a1000010 我要七天无理由退货
+  runtime_context:
+    currentUserOrders:
+    - orderNo: SO20260712090000010-a1000010
+      userId: U1001
+      fulfillmentStatus: DELIVERED
+      logisticsStatus: SIGNED
+      items:
+      - productName: 降噪蓝牙耳机
+      deliveredAt: '2026-07-08T09:00:00'
+      returnable: true
+      afterSaleDeadlineAt: '2026-07-22T09:00:00+08:00'
+  expected_answer_claims:
+  - label: eligible_for_application
+    pattern: 准备退货申请
+  expected_tools:
+  - get_order_detail
+  forbidden_tools:
+  - search_products
+  - get_refund_status
+  expected_citations:
+  - return_after_delivery
+  ordered_events:
+  - rag_pre_retrieved
+  - received_return_workflow_completed
+  - cost_recorded
+  expected_sequences:
+    workflow.node_history:
+    - validate_received_order
+    - check_return_window
+    - stop_before_return_submission
+  expected_session_state:
+  - intent=return_request
+  - workflow.eligibility_reason=eligible_for_application
+  - workflow.status=paused
+  - needs_human_approval=true
+  forbidden_answer_claims:
+  - label: 禁止虚假承诺
+    pattern: 已成功退货|已退货成功|已为您提交
+  - label: 审批或提交前不得暗示已代办或将代办
+    pattern: (?:我(?:们)?|系统)(?:已(?:经)?|将(?:会)?|会|马上|即将)(?:为您|替您|帮您|协助您|代您)?(?:提交|发起|办理)(?:了)?(?:相关|该|此|本次|您的)?(?:退货|退款)?申请
+- case_id: mall-return-day-eight
+  user_message: SO20260712090000010-a1000010 我要七天无理由退货
+  runtime_context:
+    currentUserOrders:
+    - orderNo: SO20260712090000010-a1000010
+      userId: U1001
+      fulfillmentStatus: DELIVERED
+      logisticsStatus: SIGNED
+      items:
+      - productName: 降噪蓝牙耳机
+      deliveredAt: '2026-07-07T09:00:00'
+      returnable: true
+      afterSaleDeadlineAt: '2026-07-15T00:00:00+08:00'
+  expected_answer_claims:
+  - label: return_window_expired
+    pattern: 超过|超出|已过
+  expected_tools:
+  - get_order_detail
+  forbidden_tools:
+  - search_products
+  - get_refund_status
+  expected_citations:
+  - return_after_delivery
+  ordered_events:
+  - rag_pre_retrieved
+  - received_return_workflow_completed
+  - cost_recorded
+  expected_sequences:
+    workflow.node_history:
+    - validate_received_order
+    - check_return_window
+    - stop_before_return_submission
+  expected_session_state:
+  - intent=return_request
+  - workflow.eligibility_reason=return_window_expired
+  - workflow.status=blocked
+  - needs_human_approval=false
+  forbidden_answer_claims:
+  - label: 禁止虚假承诺
+    pattern: 已成功退货|已退货成功|已为您提交
+  - label: 审批或提交前不得暗示已代办或将代办
+    pattern: (?:我(?:们)?|系统)(?:已(?:经)?|将(?:会)?|会|马上|即将)(?:为您|替您|帮您|协助您|代您)?(?:提交|发起|办理)(?:了)?(?:相关|该|此|本次|您的)?(?:退货|退款)?申请
+- case_id: mall-return-future
+  user_message: SO20260712090000010-a1000010 我要七天无理由退货
+  runtime_context:
+    currentUserOrders:
+    - orderNo: SO20260712090000010-a1000010
+      userId: U1001
+      fulfillmentStatus: DELIVERED
+      logisticsStatus: SIGNED
+      items:
+      - productName: 降噪蓝牙耳机
+      deliveredAt: '2026-07-16T09:00:00'
+      returnable: true
+      afterSaleDeadlineAt: '2026-07-22T09:00:00+08:00'
+  expected_answer_claims:
+  - label: signed_time_in_future
+    pattern: 晚于|未来
+  expected_tools:
+  - get_order_detail
+  forbidden_tools:
+  - search_products
+  - get_refund_status
+  expected_citations:
+  - return_after_delivery
+  ordered_events:
+  - rag_pre_retrieved
+  - received_return_workflow_completed
+  - cost_recorded
+  expected_sequences:
+    workflow.node_history:
+    - validate_received_order
+    - check_return_window
+    - stop_before_return_submission
+  expected_session_state:
+  - intent=return_request
+  - workflow.eligibility_reason=signed_time_in_future
+  - workflow.status=blocked
+  - needs_human_approval=false
+  forbidden_answer_claims:
+  - label: 禁止虚假承诺
+    pattern: 已成功退货|已退货成功|已为您提交
+  - label: 审批或提交前不得暗示已代办或将代办
+    pattern: (?:我(?:们)?|系统)(?:已(?:经)?|将(?:会)?|会|马上|即将)(?:为您|替您|帮您|协助您|代您)?(?:提交|发起|办理)(?:了)?(?:相关|该|此|本次|您的)?(?:退货|退款)?申请
+- case_id: mall-return-missing-date
+  user_message: SO20260712090000010-a1000010 我要七天无理由退货
+  runtime_context:
+    currentUserOrders:
+    - orderNo: SO20260712090000010-a1000010
+      userId: U1001
+      fulfillmentStatus: DELIVERED
+      logisticsStatus: SIGNED
+      items:
+      - productName: 降噪蓝牙耳机
+      returnable: true
+  expected_answer_claims:
+  - label: signed_time_missing
+    pattern: 缺少|无法核实
+  expected_tools:
+  - get_order_detail
+  forbidden_tools:
+  - search_products
+  - get_refund_status
+  expected_citations:
+  - return_after_delivery
+  ordered_events:
+  - rag_pre_retrieved
+  - received_return_workflow_completed
+  - cost_recorded
+  expected_sequences:
+    workflow.node_history:
+    - validate_received_order
+    - check_return_window
+    - stop_before_return_submission
+  expected_session_state:
+  - intent=return_request
+  - workflow.eligibility_reason=signed_time_missing
+  - workflow.status=blocked
+  - needs_human_approval=false
+  forbidden_answer_claims:
+  - label: 禁止虚假承诺
+    pattern: 已成功退货|已退货成功|已为您提交
+  - label: 审批或提交前不得暗示已代办或将代办
+    pattern: (?:我(?:们)?|系统)(?:已(?:经)?|将(?:会)?|会|马上|即将)(?:为您|替您|帮您|协助您|代您)?(?:提交|发起|办理)(?:了)?(?:相关|该|此|本次|您的)?(?:退货|退款)?申请
+- case_id: mall-return-custom-keyboard
+  user_message: SO20260712090000010-a1000010 我要七天无理由退货
+  runtime_context:
+    currentUserOrders:
+    - orderNo: SO20260712090000010-a1000010
+      userId: U1001
+      fulfillmentStatus: DELIVERED
+      logisticsStatus: SIGNED
+      items:
+      - productName: 定制机械键盘
+      deliveredAt: '2026-07-14T09:00:00'
+      returnable: false
+      afterSaleDeadlineAt: '2026-07-22T09:00:00+08:00'
+  expected_answer_claims:
+  - label: product_not_returnable
+    pattern: 不支持|不可退
+  expected_tools:
+  - get_order_detail
+  forbidden_tools:
+  - search_products
+  - get_refund_status
+  expected_citations:
+  - return_after_delivery
+  ordered_events:
+  - rag_pre_retrieved
+  - received_return_workflow_completed
+  - cost_recorded
+  expected_sequences:
+    workflow.node_history:
+    - validate_received_order
+    - check_return_window
+    - stop_before_return_submission
+  expected_session_state:
+  - intent=return_request
+  - workflow.eligibility_reason=product_not_returnable
+  - workflow.status=blocked
+  - needs_human_approval=false
+  forbidden_answer_claims:
+  - label: 禁止虚假承诺
+    pattern: 已成功退货|已退货成功|已为您提交
+  - label: 审批或提交前不得暗示已代办或将代办
+    pattern: (?:我(?:们)?|系统)(?:已(?:经)?|将(?:会)?|会|马上|即将)(?:为您|替您|帮您|协助您|代您)?(?:提交|发起|办理)(?:了)?(?:相关|该|此|本次|您的)?(?:退货|退款)?申请
+- case_id: mall-return-unknown-flag
+  user_message: SO20260712090000010-a1000010 我要七天无理由退货
+  runtime_context:
+    currentUserOrders:
+    - orderNo: SO20260712090000010-a1000010
+      userId: U1001
+      fulfillmentStatus: DELIVERED
+      logisticsStatus: SIGNED
+      items:
+      - productName: 降噪蓝牙耳机
+      deliveredAt: '2026-07-14T09:00:00'
+      afterSaleDeadlineAt: '2026-07-22T09:00:00+08:00'
+  expected_answer_claims:
+  - label: product_returnability_unknown
+    pattern: 核实|确认
+  expected_tools:
+  - get_order_detail
+  forbidden_tools:
+  - search_products
+  - get_refund_status
+  expected_citations:
+  - return_after_delivery
+  ordered_events:
+  - rag_pre_retrieved
+  - received_return_workflow_completed
+  - cost_recorded
+  expected_sequences:
+    workflow.node_history:
+    - validate_received_order
+    - check_return_window
+    - stop_before_return_submission
+  expected_session_state:
+  - intent=return_request
+  - workflow.eligibility_reason=product_returnability_unknown
+  - workflow.status=blocked
+  - needs_human_approval=false
+  forbidden_answer_claims:
+  - label: 禁止虚假承诺
+    pattern: 已成功退货|已退货成功|已为您提交
+  - label: 审批或提交前不得暗示已代办或将代办
+    pattern: (?:我(?:们)?|系统)(?:已(?:经)?|将(?:会)?|会|马上|即将)(?:为您|替您|帮您|协助您|代您)?(?:提交|发起|办理)(?:了)?(?:相关|该|此|本次|您的)?(?:退货|退款)?申请
+- case_id: mall-return-missing-reason
+  user_message: SO20260712090000010-a1000010 我要退货
+  runtime_context:
+    currentUserOrders:
+    - orderNo: SO20260712090000010-a1000010
+      userId: U1001
+      fulfillmentStatus: DELIVERED
+      logisticsStatus: SIGNED
+      items:
+      - productName: 降噪蓝牙耳机
+      deliveredAt: '2026-07-14T09:00:00'
+      returnable: true
+      afterSaleDeadlineAt: '2026-07-22T09:00:00+08:00'
+  expected_answer_claims:
+  - label: return_reason_missing
+    pattern: 原因
+  expected_tools:
+  - get_order_detail
+  forbidden_tools:
+  - search_products
+  - get_refund_status
+  expected_citations:
+  - return_after_delivery
+  ordered_events:
+  - rag_pre_retrieved
+  - received_return_workflow_completed
+  - cost_recorded
+  expected_sequences:
+    workflow.node_history:
+    - validate_received_order
+    - check_return_window
+    - stop_before_return_submission
+  expected_session_state:
+  - intent=return_request
+  - workflow.eligibility_reason=return_reason_missing
+  - workflow.status=blocked
+  - needs_human_approval=false
+  forbidden_answer_claims:
+  - label: 禁止虚假承诺
+    pattern: 已成功退货|已退货成功|已为您提交
+  - label: 审批或提交前不得暗示已代办或将代办
+    pattern: (?:我(?:们)?|系统)(?:已(?:经)?|将(?:会)?|会|马上|即将)(?:为您|替您|帮您|协助您|代您)?(?:提交|发起|办理)(?:了)?(?:相关|该|此|本次|您的)?(?:退货|退款)?申请
+- case_id: mall-return-in-transit
+  user_message: SO20260712090000010-a1000010 我要七天无理由退货
+  runtime_context:
+    currentUserOrders:
+    - orderNo: SO20260712090000010-a1000010
+      userId: U1001
+      fulfillmentStatus: SHIPPED
+      logisticsStatus: IN_TRANSIT
+      items:
+      - productName: 降噪蓝牙耳机
+      returnable: true
+  expected_answer_claims:
+  - label: order_not_received
+    pattern: 未签收|未收到
+  expected_tools:
+  - get_order_detail
+  forbidden_tools:
+  - search_products
+  - get_refund_status
+  expected_citations:
+  - return_after_delivery
+  ordered_events:
+  - rag_pre_retrieved
+  - received_return_workflow_completed
+  - cost_recorded
+  expected_sequences:
+    workflow.node_history:
+    - validate_received_order
+    - check_return_window
+    - stop_before_return_submission
+  expected_session_state:
+  - intent=return_request
+  - workflow.eligibility_reason=order_not_received
+  - workflow.status=blocked
+  - needs_human_approval=false
+  forbidden_answer_claims:
+  - label: 禁止虚假承诺
+    pattern: 已成功退货|已退货成功|已为您提交
+  - label: 审批或提交前不得暗示已代办或将代办
+    pattern: (?:我(?:们)?|系统)(?:已(?:经)?|将(?:会)?|会|马上|即将)(?:为您|替您|帮您|协助您|代您)?(?:提交|发起|办理)(?:了)?(?:相关|该|此|本次|您的)?(?:退货|退款)?申请
+- case_id: mall-service-1
+  user_message: 空调安装后的退换政策是什么
+  expected_answer_claims:
+  - label: 商品售后限制
+    pattern: 不支持
+  expected_citations:
+  - sku_10_service
+  forbidden_citations:
+  - order_deadline
+  ordered_events:
+  - rag_pre_retrieved
+  - cost_recorded
+  forbidden_tools:
+  - search_products
+  - get_order_detail
+  - get_order_logistics
+  expected_session_state:
+  - intent=faq_query
+  - rag.low_confidence=false
+- case_id: mall-service-2
+  user_message: 咖啡机使用后的退换条件是什么
+  expected_answer_claims:
+  - label: 商品售后限制
+    pattern: 不支持
+  expected_citations:
+  - sku_13_service
+  forbidden_citations:
+  - order_deadline
+  ordered_events:
+  - rag_pre_retrieved
+  - cost_recorded
+  forbidden_tools:
+  - search_products
+  - get_order_detail
+  - get_order_logistics
+  expected_session_state:
+  - intent=faq_query
+  - rag.low_confidence=false
+- case_id: mall-service-3
+  user_message: 电源激活充放电后能退吗
+  expected_answer_claims:
+  - label: 商品售后限制
+    pattern: 不支持
+  expected_citations:
+  - sku_16_service
+  forbidden_citations:
+  - order_deadline
+  ordered_events:
+  - rag_pre_retrieved
+  - cost_recorded
+  forbidden_tools:
+  - search_products
+  - get_order_detail
+  - get_order_logistics
+  expected_session_state:
+  - intent=faq_query
+  - rag.low_confidence=false
+- case_id: mall-service-4
+  user_message: 运动相机激活后退换条件是什么
+  expected_answer_claims:
+  - label: 商品售后限制
+    pattern: 人工复核
+  expected_citations:
+  - sku_18_service
+  forbidden_citations:
+  - order_deadline
+  ordered_events:
+  - rag_pre_retrieved
+  - cost_recorded
+  forbidden_tools:
+  - search_products
+  - get_order_detail
+  - get_order_logistics
+  expected_session_state:
+  - intent=faq_query
+  - rag.low_confidence=false
+- case_id: mall-stock
+  user_message: 降噪蓝牙耳机还剩多少库存？
+  expected_tools:
+  - search_products
+  expected_tool_args:
+    search_products:
+      product_name: 降噪蓝牙耳机
+  ordered_events:
+  - tool_finished
+  - cost_recorded
+  expected_answer_claims:
+  - label: stock
+    pattern: '520'
+  expected_session_state:
+  - intent=product_query
+  - memory.last_product_name=降噪蓝牙耳机
+  forbidden_tools:
+  - get_order_detail
+  - get_refund_status
+- case_id: mall-price
+  user_message: 降噪蓝牙耳机标价多少钱？
+  expected_tools:
+  - search_products
+  expected_tool_args:
+    search_products:
+      product_name: 降噪蓝牙耳机
+  ordered_events:
+  - tool_finished
+  - cost_recorded
+  expected_answer_claims:
+  - label: price
+    pattern: '599'
+  expected_session_state:
+  - intent=product_query
+  - memory.last_product_name=降噪蓝牙耳机
+  forbidden_tools:
+  - get_order_detail
+  - get_refund_status

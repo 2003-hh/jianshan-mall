@@ -8,6 +8,12 @@ const props = defineProps({ connection: String, revision: Number, userId: { type
 const emit = defineEmits(['access-error'])
 const history = useConversationHistory(adminSupport)
 const { messages, older } = history
+const handoffReasons = {
+  USER_REQUEST: '用户主动要求人工', LOW_CONFIDENCE: '缺少可靠政策依据',
+  POLICY_EXCEPTION: '特殊政策需要人工核实', HIGH_RISK_OPERATION: '高风险操作待人工处理',
+  BUSINESS_UNAVAILABLE: '业务信息暂时无法核实', AGENT_TIMEOUT: '智能客服响应超时',
+  AGENT_UNAVAILABLE: '智能客服暂不可用',
+}
 const seats = ref([])
 const waiting = ref(null)
 const mine = ref(null)
@@ -89,7 +95,7 @@ async function refresh() {
     try {
       const current = await adminSupport(path)
       if (!active || selected.value !== id) return
-      detail.value = current
+      if (detail.value?.id !== current.id || !(current.version < detail.value.version)) detail.value = current
       const latest = await history.read(id)
       if (latest && active && selected.value === id && Number(latest) > Math.max(lastRead, current.lastReadSeq || 0)) {
         await adminSupport(path + '/read', 'PUT', { lastReadSeq: latest })
@@ -290,12 +296,13 @@ async function loadOlder() {
         </header>
         <p v-if="!detail" class="placeholder">从「我的接待」中选择客户。</p>
         <template v-else>
+          <small v-if="detail.handoffReason">转人工原因 · {{ handoffReasons[detail.handoffReason] || '需要人工跟进' }}</small>
           <button v-if="older" type="button" @click="loadOlder">加载更早消息</button>
           <div class="chat-body">
           <ol ref="transcript" aria-label="客户消息" class="work-messages">
-            <li v-for="message in messages" :key="message.seq" :class="{ mine: message.senderRole === 'SEAT', system: message.senderRole === 'SYSTEM' }">
-              <small>{{ { BUYER:'买家', SEAT:'坐席', SYSTEM:'接待通知' }[message.senderRole] }} · {{ localTime(message.createdAt) }}</small>
-              <p>{{ message.body }}</p>
+            <li v-for="message in messages" :key="message.seq" :class="{ ai: message.senderRole === 'AI', mine: message.senderRole === 'SEAT', system: message.senderRole === 'SYSTEM' }">
+              <small>{{ { BUYER:'买家', AI:'青橙智能客服', SEAT:'人工坐席', SYSTEM:'接待通知' }[message.senderRole] }} · {{ localTime(message.createdAt) }}</small>
+              <p v-if="message.body">{{ message.body }}</p>
               <a v-if="message.orderCard" target="_blank" rel="noopener" :href="'#orders/' + encodeURIComponent(message.orderCard.orderNo)">
                 订单 {{ message.orderCard.orderNo }} · ¥{{ message.orderCard.payable }} →
               </a>
@@ -374,6 +381,8 @@ async function loadOlder() {
 .work-messages small { color:var(--muted); font-size:12px }
 .work-messages p { white-space:pre-wrap; background:#eef1eb; border-radius:4px 14px 14px; padding:10px 14px; max-width:100% }
 .work-messages .mine { align-self:flex-end; align-items:flex-end }
+.work-messages .ai { align-self:flex-end; align-items:flex-end }
+.work-messages .ai p { background:#f6f2e8; border-radius:14px 4px 14px 14px }
 .mine p { background:var(--green); color:white; border-radius:14px 4px 14px 14px }
 .work-messages .system { align-self:center; align-items:center; text-align:center; gap:2px }
 .system p { background:none; color:var(--muted); font-size:13px; padding:0 }

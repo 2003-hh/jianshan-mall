@@ -135,7 +135,7 @@ public class UpstreamClient {
         return token;
     }
 
-    private static String cookie(HttpServletRequest request) {
+    public static String cookie(HttpServletRequest request) {
         if (request.getCookies() != null) {
             for (Cookie cookie : request.getCookies()) {
                 if ("MALL_SESSION".equals(cookie.getName()) && cookie.getValue().matches("[A-Za-z0-9.-]+")) {

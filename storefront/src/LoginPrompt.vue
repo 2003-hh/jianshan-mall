@@ -64,7 +64,7 @@ async function retry() {
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3 3 10 10M13 3 3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
           </DialogClose>
           <DialogTitle class="title">{{ prompt.offline ? '暂时无法确认登录状态' : prompt.title }}</DialogTitle>
-          <DialogDescription class="detail">{{ prompt.offline ? '请检查网络连接后重试。' : prompt.detail || '登录见山商城，继续刚才的操作。' }}</DialogDescription>
+          <DialogDescription class="detail">{{ prompt.offline ? '请检查网络连接后重试。' : prompt.detail || '登录青橙优选，继续刚才的操作。' }}</DialogDescription>
           <div class="choices">
             <button ref="primary" class="primary" :disabled="prompt.offline && busy" @click="prompt.offline ? retry() : enter('login')">{{ prompt.offline ? (busy ? '正在重试…' : '重试') : '去登录' }}</button>
             <DialogClose class="secondary">继续浏览</DialogClose>

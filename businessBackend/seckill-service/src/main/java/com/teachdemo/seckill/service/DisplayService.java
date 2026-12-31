@@ -4,6 +4,8 @@ import com.teachdemo.seckill.dto.DisplayData.*;
 import com.teachdemo.seckill.repository.DisplayRepository;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import org.springframework.core.env.Environment;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
@@ -19,6 +21,10 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Service
 public class DisplayService {
     private static final Logger LOG = LoggerFactory.getLogger(DisplayService.class);
+    private enum CacheMode { NONE, REDIS_ONLY, MULTI_LEVEL }
+    private final CacheMode cacheMode;
+    private final boolean warmInfo;
+    private final InfoMetrics metrics;
     private final DisplayCache cache;
     private final DisplaySource source;
     private final DisplayRepository db;
@@ -28,8 +34,16 @@ public class DisplayService {
     private final Set<Long> invalidations = ConcurrentHashMap.newKeySet();
     private long cursor;
 
-    DisplayService(DisplayCache cache, DisplaySource source, DisplayRepository db, RedissonClient redis, ReservationStock stock,
-                   @Value("${seckill.display.warm-minutes}") int minutes) {
+    DisplayService(InfoMetrics metrics, DisplayCache cache, DisplaySource source, DisplayRepository db, RedissonClient redis, ReservationStock stock,
+                   @Value("${seckill.display.warm-minutes}") int minutes, Environment env) {
+        // 只在启动时读取，非实验环境忽略所有策略覆盖。
+        boolean experiment = Arrays.asList(env.getActiveProfiles()).contains("performance")
+            && "true".equalsIgnoreCase(env.getProperty("seckill.experiment.enabled"));
+        cacheMode = experiment ? CacheMode.valueOf(env.getProperty("seckill.experiment.cache-mode","MULTI_LEVEL"))
+            : CacheMode.MULTI_LEVEL;
+        warmInfo = !experiment || env.getProperty("seckill.experiment.info-warmup-enabled",Boolean.class,true);
+        if (experiment) LOG.info("Info cache mode={}, warmup={}",cacheMode,warmInfo);
+        this.metrics = metrics;
         this.cache = cache;
         this.source = source;
         this.db = db;
@@ -67,7 +81,10 @@ public class DisplayService {
         var versions = shared ? cache.revisions(ids) : Map.<Long,String>of();
         var states = shared ? cache.load(versions,State.class,source::states) : source.states(ids);
         if (states.isEmpty()) return new Data(Instant.now(),List.of());
-        var info = shared ? cache.load(versions,Info.class,source::details) : source.details(ids);
+        CacheMode mode = detail ? cacheMode : CacheMode.MULTI_LEVEL;
+        var info = shared && mode != CacheMode.NONE
+            ? cache.info(versions,source,metrics.request,mode == CacheMode.MULTI_LEVEL)
+            : source.details(ids,metrics.request);
         var keys = new ArrayList<String>();
         for (var state : states.values()) {
             if (active(state) || "ENDED".equals(state.status())) for (var b : state.balances()) keys.add(stockKey(b));
@@ -176,11 +193,22 @@ public class DisplayService {
     private void warm(List<Long> ids, boolean firstPublication) {
         var versions = cache.revisions(ids);
         var states = cache.load(versions,State.class,source::states);
-        var info = cache.load(versions,Info.class,source::details);
+        // 库存初始化仍需场次时间。禁用详情预热时不加载 Info，也不调用商品服务。
+        record Times(Instant start, Instant end) {}
+        var times = new HashMap<Long,Times>();
+        if (warmInfo && cacheMode != CacheMode.NONE) {
+            cache.info(versions,source,metrics.warmup,cacheMode == CacheMode.MULTI_LEVEL)
+                .forEach((id,info) -> times.put(id,new Times(info.start(),info.end())));
+        } else {
+            for (var window : db.windows(ids)) {
+                times.put(window.id(),new Times(window.start().toInstant(ZoneOffset.UTC),
+                    window.end().toInstant(ZoneOffset.UTC)));
+            }
+        }
 
         for (long id : ids) {
             var state = states.get(id);
-            var header = info.get(id);
+            var header = times.get(id);
             if (state == null || header == null || !active(state)) continue;
             Instant now = Instant.now();
             if (!now.isBefore(header.end()) || header.start().isAfter(now.plus(ahead))) continue;

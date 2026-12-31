@@ -34,6 +34,7 @@ public class SecurityConfig {
                     writeJson(response, HttpServletResponse.SC_FORBIDDEN,
                         ApiResponse.error("FORBIDDEN", "当前账号无权访问该资源"), objectMapper)))
             .authorizeHttpRequests(auth -> auth
+                .requestMatchers("/api/agent/private/**").hasRole("AGENT_BRIDGE")
                 .requestMatchers(HttpMethod.GET, "/api/orders/{orderNo}", "/api/after-sale/requests")
                 .hasRole("AGENT_SERVICE")
                 .anyRequest().permitAll())

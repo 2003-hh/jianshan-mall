@@ -1,0 +1,1262 @@
+[
+ {
+  "q": "降噪蓝牙耳机的活动条件是什么？",
+  "gold": "sku_1_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "flash_address",
+   "sku_3_offer",
+   "sku_1_offer",
+   "sku_2_offer",
+   "sku_9_offer",
+   "sku_7_offer",
+   "sku_8_offer",
+   "sku_17_offer"
+  ]
+ },
+ {
+  "q": "降噪耳机在什么会场，参加有门槛吗？",
+  "gold": "sku_1_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "sku_8_offer",
+   "sku_18_offer",
+   "sku_17_offer",
+   "flash_pending",
+   "sku_3_offer",
+   "sku_2_offer",
+   "flash_result",
+   "sku_1_offer"
+  ]
+ },
+ {
+  "q": "准备下单降噪耳机，会员优惠有何要求？",
+  "gold": "sku_1_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "sku_17_offer",
+   "sku_1_offer",
+   "sku_15_offer",
+   "flash_address",
+   "sku_10_offer",
+   "sku_2_offer",
+   "sku_8_offer",
+   "sku_3_offer"
+  ]
+ },
+ {
+  "q": "65W GaN 快充充电器的活动条件是什么？",
+  "gold": "sku_2_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "sku_14_offer",
+   "sku_2_offer",
+   "sku_1_offer",
+   "sku_3_offer",
+   "sku_8_offer",
+   "flash_cooldown",
+   "sku_11_offer",
+   "sku_13_offer"
+  ]
+ },
+ {
+  "q": "65W充电器在什么会场，参加有门槛吗？",
+  "gold": "sku_2_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "flash_limit",
+   "sku_3_offer",
+   "flash_address",
+   "flash_stock",
+   "sku_14_offer",
+   "sku_18_offer",
+   "sku_1_offer",
+   "sku_2_offer"
+  ]
+ },
+ {
+  "q": "准备下单65W充电器，会员优惠有何要求？",
+  "gold": "sku_2_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "sku_1_offer",
+   "sku_9_offer",
+   "sku_10_offer",
+   "sku_2_offer",
+   "sku_18_offer",
+   "flash_result",
+   "sku_3_offer",
+   "flash_pending"
+  ]
+ },
+ {
+  "q": "便携式蓝牙音箱的活动条件是什么？",
+  "gold": "sku_3_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "sku_8_offer",
+   "flash_retry",
+   "sku_3_offer",
+   "sku_2_offer",
+   "sku_11_offer",
+   "flash_stock",
+   "sku_1_offer",
+   "sku_16_offer"
+  ]
+ },
+ {
+  "q": "便携音箱在什么会场，参加有门槛吗？",
+  "gold": "sku_3_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "sku_9_offer",
+   "flash_subscribe",
+   "flash_limit",
+   "sku_1_offer",
+   "sku_3_offer",
+   "sku_2_offer",
+   "sku_13_offer",
+   "sku_8_offer"
+  ]
+ },
+ {
+  "q": "准备下单便携音箱，会员优惠有何要求？",
+  "gold": "sku_3_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_stock",
+   "sku_1_offer",
+   "sku_14_offer",
+   "flash_cancel",
+   "sku_10_offer",
+   "sku_2_offer",
+   "sku_3_offer",
+   "flash_address"
+  ]
+ },
+ {
+  "q": "星河 X1 5G 手机的活动条件是什么？",
+  "gold": "sku_7_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "sku_8_offer",
+   "sku_14_offer",
+   "flash_stock",
+   "sku_17_offer",
+   "sku_7_offer",
+   "sku_9_offer",
+   "sku_18_offer",
+   "flash_result"
+  ]
+ },
+ {
+  "q": "星河手机在什么会场，参加有门槛吗？",
+  "gold": "sku_7_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "sku_8_offer",
+   "sku_9_offer",
+   "sku_7_offer",
+   "sku_18_offer",
+   "flash_limit",
+   "sku_14_offer",
+   "flash_address",
+   "sku_13_offer"
+  ]
+ },
+ {
+  "q": "准备下单星河手机，会员优惠有何要求？",
+  "gold": "sku_7_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "sku_14_offer",
+   "sku_8_offer",
+   "sku_7_offer",
+   "flash_cooldown",
+   "sku_18_offer",
+   "sku_3_offer",
+   "sku_9_offer",
+   "sku_11_offer"
+  ]
+ },
+ {
+  "q": "云课堂护眼平板的活动条件是什么？",
+  "gold": "sku_8_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "sku_18_offer",
+   "sku_1_offer",
+   "sku_8_offer",
+   "sku_13_offer",
+   "sku_15_offer",
+   "sku_7_offer",
+   "sku_14_offer",
+   "sku_17_offer"
+  ]
+ },
+ {
+  "q": "云课堂平板在什么会场，参加有门槛吗？",
+  "gold": "sku_8_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "sku_13_offer",
+   "sku_14_offer",
+   "sku_12_offer",
+   "sku_1_offer",
+   "sku_8_offer",
+   "sku_7_offer",
+   "sku_18_offer",
+   "sku_17_offer"
+  ]
+ },
+ {
+  "q": "准备下单云课堂平板，会员优惠有何要求？",
+  "gold": "sku_8_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "sku_12_offer",
+   "sku_14_offer",
+   "flash_subscribe",
+   "sku_18_offer",
+   "sku_7_offer",
+   "sku_17_offer",
+   "sku_1_offer",
+   "sku_8_offer"
+  ]
+ },
+ {
+  "q": "27 英寸 2K 曲面电竞显示器的活动条件是什么？",
+  "gold": "sku_14_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "sku_16_offer",
+   "sku_8_offer",
+   "sku_18_offer",
+   "flash_cancel",
+   "flash_cooldown",
+   "sku_17_offer",
+   "sku_14_offer",
+   "sku_7_offer"
+  ]
+ },
+ {
+  "q": "电竞显示器在什么会场，参加有门槛吗？",
+  "gold": "sku_14_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "sku_14_offer",
+   "flash_subscribe",
+   "sku_12_offer",
+   "flash_limit",
+   "sku_8_offer",
+   "sku_18_offer",
+   "sku_15_offer",
+   "sku_7_offer"
+  ]
+ },
+ {
+  "q": "准备下单电竞显示器，会员优惠有何要求？",
+  "gold": "sku_14_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "sku_13_offer",
+   "sku_16_offer",
+   "sku_8_offer",
+   "sku_7_offer",
+   "flash_result",
+   "sku_14_offer",
+   "sku_18_offer",
+   "sku_11_offer"
+  ]
+ },
+ {
+  "q": "4K 运动相机旅行套装的活动条件是什么？",
+  "gold": "sku_18_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "sku_18_offer",
+   "flash_cooldown",
+   "sku_8_offer",
+   "sku_15_offer",
+   "sku_7_offer",
+   "sku_9_offer",
+   "sku_14_offer",
+   "flash_address"
+  ]
+ },
+ {
+  "q": "运动相机套装在什么会场，参加有门槛吗？",
+  "gold": "sku_18_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "flash_limit",
+   "sku_7_offer",
+   "sku_8_offer",
+   "flash_result",
+   "sku_13_offer",
+   "sku_18_offer",
+   "flash_address",
+   "sku_14_offer"
+  ]
+ },
+ {
+  "q": "准备下单运动相机套装，会员优惠有何要求？",
+  "gold": "sku_18_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "sku_18_offer",
+   "sku_14_offer",
+   "sku_2_offer",
+   "sku_7_offer",
+   "sku_3_offer",
+   "flash_result",
+   "sku_8_offer",
+   "sku_12_offer"
+  ]
+ },
+ {
+  "q": "智能扫拖机器人 Pro的活动条件是什么？",
+  "gold": "sku_9_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "sku_7_offer",
+   "flash_retry",
+   "sku_18_offer",
+   "sku_2_offer",
+   "sku_10_offer",
+   "sku_9_offer",
+   "sku_17_offer",
+   "sku_15_offer"
+  ]
+ },
+ {
+  "q": "扫地机在什么会场，参加有门槛吗？",
+  "gold": "sku_9_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "flash_cooldown",
+   "sku_17_offer",
+   "sku_18_offer",
+   "sku_10_offer",
+   "sku_9_offer",
+   "flash_address",
+   "sku_7_offer",
+   "sku_15_offer"
+  ]
+ },
+ {
+  "q": "准备下单扫地机，会员优惠有何要求？",
+  "gold": "sku_9_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "sku_3_offer",
+   "sku_17_offer",
+   "sku_9_offer",
+   "sku_10_offer",
+   "sku_15_offer",
+   "flash_limit",
+   "sku_7_offer",
+   "sku_12_offer"
+  ]
+ },
+ {
+  "q": "一级能效变频空调 1.5 匹的活动条件是什么？",
+  "gold": "sku_10_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "flash_retry",
+   "flash_stock",
+   "sku_10_offer",
+   "sku_3_offer",
+   "sku_17_offer",
+   "sku_15_offer",
+   "flash_pending",
+   "sku_9_offer"
+  ]
+ },
+ {
+  "q": "变频空调在什么会场，参加有门槛吗？",
+  "gold": "sku_10_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "sku_1_offer",
+   "sku_17_offer",
+   "sku_15_offer",
+   "flash_limit",
+   "sku_16_offer",
+   "sku_2_offer",
+   "sku_10_offer",
+   "sku_9_offer"
+  ]
+ },
+ {
+  "q": "准备下单变频空调，会员优惠有何要求？",
+  "gold": "sku_10_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_retry",
+   "sku_15_offer",
+   "sku_10_offer",
+   "sku_9_offer",
+   "flash_address",
+   "sku_17_offer",
+   "flash_cooldown",
+   "flash_stock"
+  ]
+ },
+ {
+  "q": "智能除醛空气净化器的活动条件是什么？",
+  "gold": "sku_15_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "sku_17_offer",
+   "sku_9_offer",
+   "flash_address",
+   "sku_7_offer",
+   "flash_stock",
+   "sku_15_offer",
+   "sku_10_offer",
+   "sku_1_offer"
+  ]
+ },
+ {
+  "q": "空气净化器在什么会场，参加有门槛吗？",
+  "gold": "sku_15_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "sku_8_offer",
+   "sku_9_offer",
+   "flash_limit",
+   "sku_15_offer",
+   "sku_1_offer",
+   "sku_17_offer",
+   "flash_retry",
+   "sku_10_offer"
+  ]
+ },
+ {
+  "q": "准备下单空气净化器，会员优惠有何要求？",
+  "gold": "sku_15_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_result",
+   "sku_9_offer",
+   "sku_15_offer",
+   "sku_8_offer",
+   "sku_1_offer",
+   "flash_cancel",
+   "sku_10_offer",
+   "sku_17_offer"
+  ]
+ },
+ {
+  "q": "小哲智能指纹门锁 Pro的活动条件是什么？",
+  "gold": "sku_17_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "sku_15_offer",
+   "sku_17_offer",
+   "sku_9_offer",
+   "sku_1_offer",
+   "sku_18_offer",
+   "sku_13_offer",
+   "sku_8_offer",
+   "sku_10_offer"
+  ]
+ },
+ {
+  "q": "智能门锁在什么会场，参加有门槛吗？",
+  "gold": "sku_17_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "sku_17_offer",
+   "flash_result",
+   "sku_1_offer",
+   "sku_8_offer",
+   "flash_limit",
+   "sku_15_offer",
+   "sku_9_offer",
+   "sku_10_offer"
+  ]
+ },
+ {
+  "q": "准备下单智能门锁，会员优惠有何要求？",
+  "gold": "sku_17_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "sku_9_offer",
+   "sku_15_offer",
+   "flash_pending",
+   "sku_10_offer",
+   "sku_17_offer",
+   "sku_8_offer",
+   "sku_18_offer",
+   "sku_1_offer"
+  ]
+ },
+ {
+  "q": "高速负离子吹风机的活动条件是什么？",
+  "gold": "sku_11_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "sku_13_offer",
+   "flash_address",
+   "flash_stock",
+   "sku_15_offer",
+   "sku_11_offer",
+   "sku_16_offer",
+   "flash_result",
+   "sku_8_offer"
+  ]
+ },
+ {
+  "q": "负离子吹风机在什么会场，参加有门槛吗？",
+  "gold": "sku_11_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "sku_14_offer",
+   "sku_11_offer",
+   "sku_13_offer",
+   "flash_pending",
+   "flash_cancel",
+   "flash_result",
+   "sku_16_offer",
+   "sku_10_offer"
+  ]
+ },
+ {
+  "q": "准备下单负离子吹风机，会员优惠有何要求？",
+  "gold": "sku_11_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_result",
+   "sku_13_offer",
+   "sku_16_offer",
+   "sku_2_offer",
+   "sku_11_offer",
+   "sku_8_offer",
+   "sku_3_offer",
+   "flash_cooldown"
+  ]
+ },
+ {
+  "q": "咖啡工坊全自动咖啡机的活动条件是什么？",
+  "gold": "sku_13_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "sku_16_offer",
+   "sku_14_offer",
+   "sku_12_offer",
+   "sku_15_offer",
+   "sku_8_offer",
+   "sku_13_offer",
+   "sku_11_offer",
+   "sku_9_offer"
+  ]
+ },
+ {
+  "q": "全自动咖啡机在什么会场，参加有门槛吗？",
+  "gold": "sku_13_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "sku_11_offer",
+   "sku_13_offer",
+   "flash_pending",
+   "sku_16_offer",
+   "sku_1_offer",
+   "sku_2_offer",
+   "sku_12_offer",
+   "sku_17_offer"
+  ]
+ },
+ {
+  "q": "准备下单全自动咖啡机，会员优惠有何要求？",
+  "gold": "sku_13_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_stock",
+   "sku_13_offer",
+   "sku_11_offer",
+   "sku_3_offer",
+   "sku_16_offer",
+   "sku_12_offer",
+   "sku_17_offer",
+   "flash_cooldown"
+  ]
+ },
+ {
+  "q": "户外运动智能手表的活动条件是什么？",
+  "gold": "sku_12_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "flash_stock",
+   "sku_11_offer",
+   "flash_subscribe",
+   "sku_12_offer",
+   "flash_cooldown",
+   "sku_16_offer",
+   "flash_retry",
+   "flash_result"
+  ]
+ },
+ {
+  "q": "运动手表在什么会场，参加有门槛吗？",
+  "gold": "sku_12_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "sku_16_offer",
+   "sku_10_offer",
+   "sku_7_offer",
+   "sku_12_offer",
+   "sku_8_offer",
+   "flash_result",
+   "sku_13_offer",
+   "sku_14_offer"
+  ]
+ },
+ {
+  "q": "准备下单运动手表，会员优惠有何要求？",
+  "gold": "sku_12_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "sku_16_offer",
+   "flash_cooldown",
+   "flash_stock",
+   "sku_7_offer",
+   "flash_subscribe",
+   "sku_12_offer",
+   "flash_pending",
+   "sku_3_offer"
+  ]
+ },
+ {
+  "q": "户外露营便携电源 600W的活动条件是什么？",
+  "gold": "sku_16_offer",
+  "style": "直接",
+  "candidate_ids": [
+   "sku_14_offer",
+   "flash_result",
+   "flash_cancel",
+   "sku_12_offer",
+   "sku_16_offer",
+   "sku_11_offer",
+   "sku_13_offer",
+   "sku_1_offer"
+  ]
+ },
+ {
+  "q": "露营电源在什么会场，参加有门槛吗？",
+  "gold": "sku_16_offer",
+  "style": "口语",
+  "candidate_ids": [
+   "sku_9_offer",
+   "sku_12_offer",
+   "sku_16_offer",
+   "flash_retry",
+   "flash_result",
+   "sku_13_offer",
+   "sku_11_offer",
+   "sku_15_offer"
+  ]
+ },
+ {
+  "q": "准备下单露营电源，会员优惠有何要求？",
+  "gold": "sku_16_offer",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_subscribe",
+   "sku_7_offer",
+   "sku_12_offer",
+   "sku_11_offer",
+   "sku_18_offer",
+   "sku_16_offer",
+   "sku_15_offer",
+   "sku_13_offer"
+  ]
+ },
+ {
+  "q": "秒杀同一场同款能抢几件？",
+  "gold": "flash_limit",
+  "style": "直接",
+  "candidate_ids": [
+   "flash_address",
+   "flash_retry",
+   "flash_cooldown",
+   "flash_cancel",
+   "flash_subscribe",
+   "flash_pending",
+   "flash_limit",
+   "flash_result"
+  ]
+ },
+ {
+  "q": "想了解下抢购的限购规则。",
+  "gold": "flash_limit",
+  "style": "口语",
+  "candidate_ids": [
+   "flash_pending",
+   "flash_cancel",
+   "flash_retry",
+   "flash_cooldown",
+   "flash_result",
+   "flash_subscribe",
+   "flash_limit",
+   "flash_address"
+  ]
+ },
+ {
+  "q": "参加秒杀限购，同一场同款能抢几件？",
+  "gold": "flash_limit",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_cooldown",
+   "flash_address",
+   "flash_limit",
+   "flash_stock",
+   "flash_result",
+   "flash_pending",
+   "flash_cancel",
+   "flash_subscribe"
+  ]
+ },
+ {
+  "q": "秒杀预约后会自动购买吗？",
+  "gold": "flash_subscribe",
+  "style": "直接",
+  "candidate_ids": [
+   "flash_address",
+   "flash_result",
+   "flash_subscribe",
+   "flash_pending",
+   "flash_retry",
+   "flash_stock",
+   "flash_cooldown",
+   "flash_cancel"
+  ]
+ },
+ {
+  "q": "想了解下抢购的预约规则。",
+  "gold": "flash_subscribe",
+  "style": "口语",
+  "candidate_ids": [
+   "flash_retry",
+   "flash_cooldown",
+   "flash_address",
+   "flash_subscribe",
+   "flash_cancel",
+   "flash_limit",
+   "flash_result",
+   "flash_stock"
+  ]
+ },
+ {
+  "q": "参加秒杀预约，预约后会自动购买吗？",
+  "gold": "flash_subscribe",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_cooldown",
+   "flash_result",
+   "flash_address",
+   "flash_limit",
+   "flash_subscribe",
+   "flash_pending",
+   "flash_cancel",
+   "flash_retry"
+  ]
+ },
+ {
+  "q": "秒杀显示等待建单是否已经成功？",
+  "gold": "flash_pending",
+  "style": "直接",
+  "candidate_ids": [
+   "flash_cooldown",
+   "flash_pending",
+   "flash_address",
+   "flash_retry",
+   "flash_stock",
+   "flash_cancel",
+   "flash_result",
+   "flash_limit"
+  ]
+ },
+ {
+  "q": "想了解下抢购的建单规则。",
+  "gold": "flash_pending",
+  "style": "口语",
+  "candidate_ids": [
+   "flash_cancel",
+   "flash_pending",
+   "flash_result",
+   "flash_limit",
+   "flash_cooldown",
+   "flash_stock",
+   "flash_address",
+   "flash_retry"
+  ]
+ },
+ {
+  "q": "参加秒杀建单，显示等待建单是否已经成功？",
+  "gold": "flash_pending",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_cooldown",
+   "flash_cancel",
+   "flash_address",
+   "flash_pending",
+   "flash_stock",
+   "flash_retry",
+   "flash_subscribe",
+   "flash_limit"
+  ]
+ },
+ {
+  "q": "秒杀发起支付之后能改地址吗？",
+  "gold": "flash_address",
+  "style": "直接",
+  "candidate_ids": [
+   "flash_pending",
+   "flash_subscribe",
+   "flash_limit",
+   "flash_address",
+   "flash_cancel",
+   "flash_cooldown",
+   "flash_stock",
+   "flash_retry"
+  ]
+ },
+ {
+  "q": "想了解下抢购的地址规则。",
+  "gold": "flash_address",
+  "style": "口语",
+  "candidate_ids": [
+   "flash_limit",
+   "flash_result",
+   "flash_address",
+   "flash_cooldown",
+   "flash_cancel",
+   "flash_retry",
+   "flash_pending",
+   "flash_subscribe"
+  ]
+ },
+ {
+  "q": "参加秒杀地址，发起支付之后能改地址吗？",
+  "gold": "flash_address",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_cooldown",
+   "flash_address",
+   "flash_result",
+   "flash_retry",
+   "flash_pending",
+   "flash_cancel",
+   "flash_stock",
+   "flash_subscribe"
+  ]
+ },
+ {
+  "q": "秒杀未付款超时后多久能再抢？",
+  "gold": "flash_cooldown",
+  "style": "直接",
+  "candidate_ids": [
+   "flash_address",
+   "flash_stock",
+   "flash_cancel",
+   "flash_result",
+   "flash_limit",
+   "flash_cooldown",
+   "flash_subscribe",
+   "flash_pending"
+  ]
+ },
+ {
+  "q": "想了解下抢购的冷却规则。",
+  "gold": "flash_cooldown",
+  "style": "口语",
+  "candidate_ids": [
+   "flash_stock",
+   "flash_retry",
+   "flash_pending",
+   "flash_cooldown",
+   "flash_result",
+   "flash_cancel",
+   "flash_subscribe",
+   "flash_address"
+  ]
+ },
+ {
+  "q": "参加秒杀冷却，未付款超时后多久能再抢？",
+  "gold": "flash_cooldown",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_address",
+   "flash_stock",
+   "flash_retry",
+   "flash_limit",
+   "flash_cancel",
+   "flash_result",
+   "flash_cooldown",
+   "flash_pending"
+  ]
+ },
+ {
+  "q": "秒杀结果显示 FAILED 是什么意思？",
+  "gold": "flash_result",
+  "style": "直接",
+  "candidate_ids": [
+   "flash_retry",
+   "flash_address",
+   "flash_stock",
+   "flash_limit",
+   "flash_pending",
+   "flash_result",
+   "flash_cooldown",
+   "flash_subscribe"
+  ]
+ },
+ {
+  "q": "想了解下抢购的结果规则。",
+  "gold": "flash_result",
+  "style": "口语",
+  "candidate_ids": [
+   "flash_stock",
+   "flash_cancel",
+   "flash_pending",
+   "flash_subscribe",
+   "flash_cooldown",
+   "flash_retry",
+   "flash_address",
+   "flash_result"
+  ]
+ },
+ {
+  "q": "参加秒杀结果，结果显示 FAILED 是什么意思？",
+  "gold": "flash_result",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_address",
+   "flash_subscribe",
+   "flash_retry",
+   "flash_result",
+   "flash_cooldown",
+   "flash_stock",
+   "flash_pending",
+   "flash_limit"
+  ]
+ },
+ {
+  "q": "秒杀付款后退货会补回活动库存吗？",
+  "gold": "flash_stock",
+  "style": "直接",
+  "candidate_ids": [
+   "flash_result",
+   "flash_subscribe",
+   "flash_cooldown",
+   "flash_stock",
+   "flash_limit",
+   "flash_retry",
+   "flash_pending",
+   "flash_address"
+  ]
+ },
+ {
+  "q": "想了解下抢购的库存规则。",
+  "gold": "flash_stock",
+  "style": "口语",
+  "candidate_ids": [
+   "flash_stock",
+   "flash_retry",
+   "flash_subscribe",
+   "flash_address",
+   "flash_cooldown",
+   "flash_cancel",
+   "flash_pending",
+   "flash_limit"
+  ]
+ },
+ {
+  "q": "参加秒杀库存，付款后退货会补回活动库存吗？",
+  "gold": "flash_stock",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_retry",
+   "flash_stock",
+   "flash_limit",
+   "flash_result",
+   "flash_address",
+   "flash_pending",
+   "flash_cooldown",
+   "flash_subscribe"
+  ]
+ },
+ {
+  "q": "秒杀重复提交会生成新的抢购记录吗？",
+  "gold": "flash_retry",
+  "style": "直接",
+  "candidate_ids": [
+   "flash_address",
+   "flash_cooldown",
+   "flash_limit",
+   "flash_stock",
+   "flash_pending",
+   "flash_retry",
+   "flash_subscribe",
+   "flash_cancel"
+  ]
+ },
+ {
+  "q": "想了解下抢购的重复提交规则。",
+  "gold": "flash_retry",
+  "style": "口语",
+  "candidate_ids": [
+   "flash_cooldown",
+   "flash_cancel",
+   "flash_address",
+   "flash_subscribe",
+   "flash_retry",
+   "flash_pending",
+   "flash_result",
+   "flash_stock"
+  ]
+ },
+ {
+  "q": "参加秒杀重复提交，重复提交会生成新的抢购记录吗？",
+  "gold": "flash_retry",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_retry",
+   "flash_address",
+   "flash_stock",
+   "flash_pending",
+   "flash_cancel",
+   "flash_limit",
+   "flash_result",
+   "flash_subscribe"
+  ]
+ },
+ {
+  "q": "秒杀什么时候可以取消预约？",
+  "gold": "flash_cancel",
+  "style": "直接",
+  "candidate_ids": [
+   "flash_address",
+   "flash_cooldown",
+   "flash_limit",
+   "flash_retry",
+   "flash_stock",
+   "flash_cancel",
+   "flash_pending",
+   "flash_result"
+  ]
+ },
+ {
+  "q": "想了解下抢购的取消预约规则。",
+  "gold": "flash_cancel",
+  "style": "口语",
+  "candidate_ids": [
+   "flash_subscribe",
+   "flash_cooldown",
+   "flash_stock",
+   "flash_retry",
+   "flash_result",
+   "flash_cancel",
+   "flash_address",
+   "flash_pending"
+  ]
+ },
+ {
+  "q": "参加秒杀取消预约，什么时候可以取消预约？",
+  "gold": "flash_cancel",
+  "style": "改写",
+  "candidate_ids": [
+   "flash_pending",
+   "flash_subscribe",
+   "flash_address",
+   "flash_cancel",
+   "flash_stock",
+   "flash_result",
+   "flash_cooldown",
+   "flash_limit"
+  ]
+ },
+ {
+  "q": "消费电子活动里的降噪耳机需要金卡吗",
+  "gold": "sku_1_offer",
+  "style": "会场专项",
+  "candidate_ids": [
+   "sku_7_offer",
+   "sku_1_offer",
+   "sku_2_offer",
+   "sku_8_offer",
+   "sku_17_offer",
+   "sku_3_offer",
+   "flash_subscribe",
+   "flash_result"
+  ]
+ },
+ {
+  "q": "快充头的活动允许组合加购吗",
+  "gold": "sku_2_offer",
+  "style": "会场专项",
+  "candidate_ids": [
+   "sku_3_offer",
+   "flash_result",
+   "sku_18_offer",
+   "sku_9_offer",
+   "sku_13_offer",
+   "sku_1_offer",
+   "flash_address",
+   "sku_2_offer"
+  ]
+ },
+ {
+  "q": "蓝牙音箱会场是否所有会员都可参加",
+  "gold": "sku_3_offer",
+  "style": "会场专项",
+  "candidate_ids": [
+   "flash_cooldown",
+   "sku_8_offer",
+   "sku_3_offer",
+   "sku_2_offer",
+   "sku_1_offer",
+   "sku_12_offer",
+   "sku_9_offer",
+   "sku_10_offer"
+  ]
+ },
+ {
+  "q": "星河手机地区国补要单独核验吗",
+  "gold": "sku_7_offer",
+  "style": "会场专项",
+  "candidate_ids": [
+   "sku_7_offer",
+   "sku_16_offer",
+   "flash_pending",
+   "flash_retry",
+   "sku_8_offer",
+   "sku_14_offer",
+   "sku_9_offer",
+   "sku_18_offer"
+  ]
+ },
+ {
+  "q": "学习办公品类券买平板要什么等级",
+  "gold": "sku_8_offer",
+  "style": "会场专项",
+  "candidate_ids": [
+   "sku_7_offer",
+   "sku_17_offer",
+   "sku_8_offer",
+   "sku_14_offer",
+   "flash_address",
+   "sku_11_offer",
+   "sku_1_offer",
+   "sku_18_offer"
+  ]
+ },
+ {
+  "q": "空调换新补贴什么时候核验",
+  "gold": "sku_10_offer",
+  "style": "会场专项",
+  "candidate_ids": [
+   "sku_15_offer",
+   "flash_stock",
+   "flash_retry",
+   "sku_17_offer",
+   "sku_9_offer",
+   "sku_10_offer",
+   "sku_2_offer",
+   "flash_cooldown"
+  ]
+ },
+ {
+  "q": "银卡能用吹风机品类券吗",
+  "gold": "sku_11_offer",
+  "style": "会场专项",
+  "candidate_ids": [
+   "sku_13_offer",
+   "flash_subscribe",
+   "sku_11_offer",
+   "sku_18_offer",
+   "flash_result",
+   "sku_16_offer",
+   "sku_10_offer",
+   "sku_15_offer"
+  ]
+ },
+ {
+  "q": "手表的会场活动是否直享",
+  "gold": "sku_12_offer",
+  "style": "会场专项",
+  "candidate_ids": [
+   "flash_stock",
+   "sku_7_offer",
+   "sku_16_offer",
+   "sku_14_offer",
+   "sku_12_offer",
+   "flash_cancel",
+   "sku_3_offer",
+   "flash_pending"
+  ]
+ },
+ {
+  "q": "咖啡机的品类券对会员有要求吗",
+  "gold": "sku_13_offer",
+  "style": "会场专项",
+  "candidate_ids": [
+   "sku_10_offer",
+   "sku_16_offer",
+   "flash_subscribe",
+   "sku_1_offer",
+   "flash_cooldown",
+   "sku_12_offer",
+   "sku_11_offer",
+   "sku_13_offer"
+  ]
+ },
+ {
+  "q": "便携电源会场要求银卡吗",
+  "gold": "sku_16_offer",
+  "style": "会场专项",
+  "candidate_ids": [
+   "flash_cancel",
+   "sku_13_offer",
+   "sku_14_offer",
+   "sku_11_offer",
+   "flash_limit",
+   "sku_12_offer",
+   "flash_result",
+   "sku_16_offer"
+  ]
+ },
+ {
+  "q": "秒杀同场同款能买两件吗",
+  "gold": "flash_limit",
+  "style": "会场专项",
+  "candidate_ids": [
+   "flash_cooldown",
+   "flash_pending",
+   "flash_address",
+   "flash_subscribe",
+   "flash_result",
+   "flash_limit",
+   "flash_retry",
+   "flash_stock"
+  ]
+ },
+ {
+  "q": "抢购订单修改地址有限制吗",
+  "gold": "flash_address",
+  "style": "会场专项",
+  "candidate_ids": [
+   "flash_address",
+   "flash_cooldown",
+   "flash_result",
+   "flash_limit",
+   "flash_cancel",
+   "flash_pending",
+   "flash_stock",
+   "flash_subscribe"
+  ]
+ }
+]

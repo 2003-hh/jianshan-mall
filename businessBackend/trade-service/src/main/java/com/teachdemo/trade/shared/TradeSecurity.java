@@ -26,7 +26,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Configuration
 class TradeSecurity {
     @Bean
-    SecurityFilterChain security(HttpSecurity http, UpstreamClient upstream, ObjectMapper json) throws Exception {
+    SecurityFilterChain security(HttpSecurity http, @org.springframework.beans.factory.annotation.Value("${management.server.port}") int managementPort, UpstreamClient upstream, ObjectMapper json) throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
         var admin = new OrRequestMatcher(paths.matcher("/api/admin/orders/**"), paths.matcher("/api/admin/support/**"),
             paths.matcher("/api/admin/after-sales/**"));
@@ -69,6 +69,8 @@ class TradeSecurity {
                 }
             }, AuthorizationFilter.class)
             .authorizeHttpRequests(auth -> auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .requestMatchers(request -> request.getLocalPort()==managementPort
+                    && "GET".equals(request.getMethod()) && "/actuator/prometheus".equals(request.getRequestURI())).permitAll()
                 .requestMatchers("/actuator/health").permitAll()
                 .requestMatchers(admin).hasRole("ADMIN")
                 .requestMatchers(trade).hasRole("CONSUMER").anyRequest().denyAll());

@@ -8,8 +8,6 @@ import type {
   WorkflowState,
 } from "../types/api";
 
-// 各课后端是独立的课程快照，字段会随课程演进；兼容差异统一收口在这里，相关展示组件只读取稳定语义。
-// 这里仅做结构映射和缺失值保留，不根据答案文本猜测业务事实，也不会替旧课程提前开启新能力。
 
 export type ContextObservationKind =
   | "context_summary"
@@ -40,7 +38,6 @@ export type AgentObservation = {
 };
 
 const FEATURE_ALIASES: Partial<Record<AgentFeatureKey, AgentFeatureKey[]>> = {
-  // 部分中期课程沿用 citations，后续课程才统一为 rag_citations；两者表达的是同一项可观察能力。
   rag_citations: ["citations"],
 };
 
@@ -174,7 +171,6 @@ function resolveRagHitCount(response?: ChatResponse, costSummary?: CostSummary) 
   const costRag = asRecord(costSummary?.rag);
   const citationCount = response?.citations ? response.citations.length : undefined;
 
-  // 兼容课程递进中的两代字段：早期课程记录 retrieved_count，后期成本治理统一为 rag.hit_count。
   return (
     asNumber(costRag?.hit_count) ??
     asNumber(rag?.hit_count) ??

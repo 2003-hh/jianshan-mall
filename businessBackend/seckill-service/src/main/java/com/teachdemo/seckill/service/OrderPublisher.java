@@ -31,13 +31,18 @@ class OrderPublisher {
     @Scheduled(fixedDelay=1000,scheduler="publishScheduler")
     public void publish() {
         try {
-            for (var member:stock.claim()) {
-                try { dispatch(member); }
-                catch (InterruptedException ex) { Thread.currentThread().interrupt(); return; }
-                catch (Exception ex) {
-                    LoggerFactory.getLogger(getClass()).warn("秒杀投递待重试 ({})",ex.getClass().getSimpleName());
-                    break;
+            // 有积压时连续领取，避免每批固定空等一秒。每次只租用一批，最多连续处理八批。
+            for (int batch = 0; batch < 8 && !Thread.currentThread().isInterrupted(); batch++) {
+                var members = stock.claim();
+                for (var member : members) {
+                    try { dispatch(member); }
+                    catch (InterruptedException ex) { Thread.currentThread().interrupt(); return; }
+                    catch (Exception ex) {
+                        LoggerFactory.getLogger(getClass()).warn("秒杀投递待重试 ({})",ex.getClass().getSimpleName());
+                        return;
+                    }
                 }
+                if (members.size() < ReservationStock.CLAIM_SIZE) return;
             }
         } catch (RuntimeException ex) {
             LoggerFactory.getLogger(getClass()).warn("秒杀索引暂不可用");

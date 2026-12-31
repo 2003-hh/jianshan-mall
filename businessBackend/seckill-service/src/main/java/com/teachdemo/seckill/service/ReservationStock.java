@@ -193,12 +193,14 @@ class ReservationStock {
     }
 
     // 领取时只后移可见时间。进程退出或确认丢失后，同一凭证重新可见。
+    static final int CLAIM_SIZE = 32;
+
     List<String> claim() {
         return execute(COMMON+"""
-            local jobs=redis.call('ZRANGEBYSCORE',KEYS[1],'-inf',now,'LIMIT',0,32)
+            local jobs=redis.call('ZRANGEBYSCORE',KEYS[1],'-inf',now,'LIMIT',0,ARGV[1])
             for _,job in ipairs(jobs) do redis.call('ZADD',KEYS[1],now+10000,job) end
             return jobs
-            """,List.of(INDEX));
+            """,List.of(INDEX),Integer.toString(CLAIM_SIZE));
     }
 
     List<String> snapshot(String key,String user,String id) {

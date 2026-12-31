@@ -39,3 +39,7 @@
 ## 验证
 
 `python acceptance/check_routes.py` 校验源码；`pwsh -File acceptance/verify-v1.ps1` 校验运行中的网关。运行测试前设置服务凭证，并确认 `Ecommerce` 是可写入演示用户的开发库。详细结果见[验收记录](acceptance/验收记录.md)。
+
+## 青橙优选校园目录
+
+仅在载入原始演示数据和分类表后，对开发库一次性执行 [校园目录增量](database/qingcheng-catalog.sql)。先备份商品、分类、促销三表。异常时应中止并断开连接，不要使用 --force。不要在压测或其他库执行。

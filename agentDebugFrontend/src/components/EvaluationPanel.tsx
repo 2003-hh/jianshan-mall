@@ -36,7 +36,7 @@ export function EvaluationPanel({
       <div className="panel-header evaluation-header">
         <div>
           <span>Evaluation 回归评测</span>
-          <small>独立运行固定 case，验证核心客服场景有没有退化。</small>
+          <small>青橙优选 100 条固定用例及反馈回填，商品和订单预期基于商城演示数据。</small>
         </div>
         <button className="inline-action" type="button" disabled={isEvaluating || !evaluationAvailable} onClick={onRunEval}>
           {isEvaluating ? "运行中..." : evaluationAvailable ? "运行评测" : "当前版本未开放"}
@@ -46,7 +46,7 @@ export function EvaluationPanel({
       <div className="evaluation-grid">
         <div className="trace-card evaluation-summary">
           <strong>回归门禁</strong>
-          {isEvaluating ? <span className="evaluation-status">正在运行评测用例，可能需要几十秒。</span> : null}
+          {isEvaluating ? <span className="evaluation-status">正在运行评测，耗时取决于模型和业务服务。</span> : null}
           {!evaluationAvailable ? (
             <span className="evaluation-status">
               {capabilities.disabled_reasons?.evaluation || "目标 Agent 的能力配置中没有开放 Evaluation。"}
@@ -92,7 +92,7 @@ export function EvaluationPanel({
             <Metric label="安全禁用" value={report ? numberValue(failureCounts.forbidden_text_present ?? 0) : "forbidden text"} />
             <Metric label="回答信号" value={report ? numberValue(failureCounts.answer_signal_missing ?? 0) : "keyword"} />
           </div>
-          <small>{report ? "数字表示该维度当前失败 case 数；0 代表本次没有发现对应退化。" : "这些维度来自课程里的面试题：证明 Agent 没退化，要同时验证答案和中间路径。"}</small>
+          <small>{report ? "数字表示该维度当前失败 case 数；0 代表本次没有发现对应退化。" : "按回答、工具、政策来源、事件和状态统计失败原因。"}</small>
         </div>
 
         <div className="trace-card">

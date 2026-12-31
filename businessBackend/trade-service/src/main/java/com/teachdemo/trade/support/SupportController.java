@@ -18,6 +18,30 @@ class SupportController {
 
     SupportController(SupportService support) { this.support = support; }
 
+    record Version(Long version) {
+        long required() {
+            if (version==null || version<1) throw TradeException.invalid("请提供草稿版本");
+            return version;
+        }
+    }
+
+    @PostMapping(BUYER + CONV + "/after-sale-drafts/{draftId}/confirm")
+    ApiResponse<Draft> confirm(@AuthenticationPrincipal String user,@PathVariable long id,
+                               @PathVariable long draftId,@RequestBody Version input) {
+        return ok(support.decide(user,id,draftId,input.required(),true));
+    }
+
+    @PostMapping(BUYER + CONV + "/after-sale-drafts/{draftId}/cancel")
+    ApiResponse<Draft> cancelDraft(@AuthenticationPrincipal String user,@PathVariable long id,
+                                   @PathVariable long draftId,@RequestBody Version input) {
+        return ok(support.decide(user,id,draftId,input.required(),false));
+    }
+
+    @GetMapping("/api/admin/after-sales/{requestId}/support-messages")
+    ApiResponse<java.util.Map<String,List<Message>>> history(@PathVariable String requestId) {
+        return ok(java.util.Map.of("items",support.history(requestId).items()));
+    }
+
     @PostMapping(BUYER + "/conversations")
     ApiResponse<Conversation> open(@AuthenticationPrincipal String user) { return ok(support.open(user)); }
 
@@ -34,8 +58,15 @@ class SupportController {
     }
 
     @PostMapping({BUYER + CONV + "/messages", ADMIN + CONV + "/messages"})
-    ApiResponse<Message> send(Authentication user, @PathVariable long id, @RequestBody Send input) {
-        return ok(support.send(user.getName(), admin(user), id, input));
+    ApiResponse<Message> send(Authentication user, @PathVariable long id, @RequestBody Send input,
+                             jakarta.servlet.http.HttpServletRequest request) {
+        return ok(support.send(user.getName(), admin(user), id, input,
+            admin(user) ? null : com.teachdemo.trade.integration.UpstreamClient.cookie(request)));
+    }
+
+    @PostMapping(BUYER + CONV + "/handoff")
+    ApiResponse<Conversation> handoff(@AuthenticationPrincipal String user,@PathVariable long id,@RequestBody Handoff input) {
+        return ok(support.handoff(user,id,input.roundNo()));
     }
 
     @PutMapping({BUYER + CONV + "/read", ADMIN + CONV + "/read"})

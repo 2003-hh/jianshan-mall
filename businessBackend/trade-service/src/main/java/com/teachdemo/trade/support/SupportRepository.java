@@ -14,6 +14,13 @@ public interface SupportRepository {
     void claim(long id,String user);
     List<Conversation> left(long offset,int size);
     long leftCount();
+    void startAi(long id);
+    void pendingAi(long id);
+    void finishAi(long id);
+    void handoff(long id,String reason);
+    void insertAi(long id,long seq,long trigger,String body,String trace,String intent,String workflow);
+    List<Message> context(long id,long start,long trigger);
+    List<Long> stalledAi(boolean enabled);
     long lockQueue();
     void incrementQueue();
     long queueNumber();

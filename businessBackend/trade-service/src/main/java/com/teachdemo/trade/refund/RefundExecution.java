@@ -17,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(isolation = Isolation.READ_COMMITTED)
 public class RefundExecution {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.teachdemo.trade.support.WorkflowRepository workflows;
     private static final String PROCESSING = "REFUNDING";
     private static final String REFUNDED = "REFUNDED";
     private static final String MANUAL = "NEEDS_REVIEW";
@@ -55,12 +57,14 @@ public class RefundExecution {
             if (refunds.completeOrder(order.id(), task.saleId()) != 1
                 || refunds.saleStatus(task.saleId(), PROCESSING, REFUNDED) != 1) throw stateConflict();
             refunds.success(task.id(), result.channelRef(), result.time(), task.releaseStock());
+            workflows.transition(task.saleId(),"REFUND_COMPLETED",REFUNDED,null);
             return;
         }
 
         if (task.attempt() + 1 >= attempts && !"SUBMIT".equals(task.action())) {
             refunds.defer(task.id(), MANUAL, "NONE", result.error(), 0);
             if (refunds.saleStatus(task.saleId(), PROCESSING, MANUAL) != 1) throw stateConflict();
+            workflows.transition(task.saleId(),"REFUND_NEEDS_REVIEW",MANUAL,null);
         } else {
             String action = result.retrySubmit() ? "SUBMIT" : "QUERY";
             refunds.defer(task.id(), PROCESSING, action, result.error(), delay(task.attempt()));

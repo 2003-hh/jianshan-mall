@@ -27,6 +27,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(isolation = Isolation.READ_COMMITTED)
 public class AfterSaleService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.teachdemo.trade.support.WorkflowRepository workflows;
     private static final String REVIEW = "PENDING_REVIEW";
     private static final String PROCESSING = "REFUNDING";
     private static final String REFUNDED = "REFUNDED";
@@ -50,6 +52,29 @@ public class AfterSaleService {
         this.payments = payments;
         this.refunds = refunds;
         this.cases = cases;
+    }
+
+    public record Quote(String product,String amount,String label,LocalDateTime deadline,long payment,String existing) {}
+
+    // 草稿只保存商城核定的快照。确认时在同一订单锁内再次报价并提交。
+    @Transactional(isolation=Isolation.READ_COMMITTED,noRollbackFor=TradeException.class)
+    public Quote quote(String user,String orderNo,AfterSaleData.Apply input) {
+        var order=lockOrder(orderNo);
+        if (!user.equals(order.userId())) throw orderMissing();
+        var active=cases.active(orderNo);
+        if (active!=null) return new Quote(null,null,null,null,0,active.requestId());
+        var data=application(input);
+        var now=cases.now();
+        if (AfterSalePolicy.expired(order,now)) throw stateConflict();
+        var reason=AfterSalePolicy.options(order,now).stream().filter(o->o.type().equals(data.type()))
+            .flatMap(o->o.reasons().stream()).filter(r->r.code().equals(data.reasonCode()))
+            .findFirst().orElseThrow(AfterSaleService::stateConflict);
+        if (reason.requiresNote() && data.note().isEmpty()) throw stateConflict();
+        var paid=payment(order,data.type());
+        var items=orders.items(order.id());
+        if (items.isEmpty()) throw stateConflict();
+        String product=items.get(0).name()+(items.size()>1 ? " 等"+items.size()+"种商品（整单）":"");
+        return new Quote(product,Money.format(paid.amount()),reason.label(),order.afterSaleDeadlineAt(),paid.id(),null);
     }
 
     // 锁订单并校验归属、期限与实付金额，再创建待审核售后单。重复提交先找原申请。
@@ -149,6 +174,7 @@ public class AfterSaleService {
             throw stateConflict();
         }
         if (PROCESSING.equals(status)) refunds.enqueue(sale.id(), payment.id(), sale.amount());
+        workflows.transition(sale.id(),approval ? "REVIEW_APPROVED" : INFO.equals(status) ? "INFO_REQUESTED":"REVIEW_REJECTED",status,nullable(note));
         return view(request(null, id), true);
     }
 
@@ -159,6 +185,7 @@ public class AfterSaleService {
         var sale = request(user, id);
         if (REVIEW.equals(sale.status()) && note.equals(sale.supplementNote())) return view(sale, false);
         if (cases.supplement(sale.id(), note) != 1) throw stateConflict();
+        workflows.transition(sale.id(),"INFO_SUPPLEMENTED",REVIEW,null);
         return view(request(user, id), false);
     }
 
@@ -171,6 +198,7 @@ public class AfterSaleService {
         var sale = request(user, id);
         if (carrier.equals(sale.returnCarrier()) && tracking.equals(sale.returnTrackingNo())) return view(sale, false);
         if (cases.returnShipment(sale.id(), carrier, tracking) != 1) throw stateConflict();
+        workflows.transition(sale.id(),"RETURN_SHIPPED",RETURN_TRANSIT,null);
         return view(request(user, id), false);
     }
 
@@ -187,6 +215,7 @@ public class AfterSaleService {
         // 商家验收后才创建资金任务。退件能否重新入库由本次验收单独记录。
         if (cases.confirmReturn(sale.id(), reviewer, sale.status(), input.restock(), nullable(note)) != 1) throw stateConflict();
         refunds.enqueue(sale.id(), payment.id(), sale.amount());
+        workflows.transition(sale.id(),"RETURN_RECEIVED",PROCESSING,null);
         return view(request(null, id), true);
     }
 
@@ -228,7 +257,7 @@ public class AfterSaleService {
         return row;
     }
 
-    private static AfterSaleData.View replay(Request existing, String orderNo, Application data) {
+    private AfterSaleData.View replay(Request existing, String orderNo, Application data) {
         boolean sameReason = existing.reasonCode() == null ? data.legacy() && data.note().equals(existing.reason())
             : data.reasonCode().equals(existing.reasonCode()) && data.note().equals(clean(existing.buyerNote()));
         if (!orderNo.equals(existing.orderNo()) || !data.type().equals(type(existing)) || !sameReason) {
@@ -237,13 +266,14 @@ public class AfterSaleService {
         return view(existing, false);
     }
 
-    private static AfterSaleData.View view(Request row, boolean admin) {
+    private AfterSaleData.View view(Request row, boolean admin) {
         var reviews = admin ? reviews(row) : List.<String>of();
         var actions = new java.util.ArrayList<String>();
         if (admin && canConfirmReturn(row)) actions.add("CONFIRM_RETURN");
         if (admin && MANUAL.equals(row.status())) actions.add("RECHECK");
         if (!admin && INFO.equals(row.status())) actions.add("SUPPLEMENT");
         if (!admin && WAIT_RETURN.equals(row.status())) actions.add("SUBMIT_RETURN");
+        var link = admin ? workflows.linked(row.requestId()) : null;
         return new AfterSaleData.View(row.requestId(), row.orderNo(), row.requestType(), row.status(),
             row.amount() == null ? null : Money.format(row.amount()), row.reason(), row.note(),
             instant(row.createdAt(), row.createdByMall() ? ZoneOffset.UTC : LEGACY_ZONE),
@@ -253,7 +283,9 @@ public class AfterSaleService {
             instant(row.requestedDeadlineAt(), ZoneOffset.UTC),
             row.returnAddress() == null ? null : new AfterSaleData.ReturnAddress(row.returnName(), row.returnPhone(), row.returnAddress()),
             row.returnCarrier(), row.returnTrackingNo(), instant(row.returnReceivedAt(), ZoneOffset.UTC), row.returnNote(),
-            row.restock(), actions, reviews, reasonsByAction(row, reviews));
+            row.restock(), actions, reviews, reasonsByAction(row, reviews),
+            admin ? (link==null ? "MANUAL":"AI_SUPPORT") : null,
+            link==null ? null:link.conversation(),link==null ? null:link.workflow());
     }
 
     private static java.util.Map<String,List<AfterSaleData.Reason>> reasonsByAction(Request row, List<String> actions) {

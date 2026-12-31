@@ -5,7 +5,11 @@ spring:
   application:
     name: mall-service
   config:
-    import: "optional:nacos:mall-service.yaml"
+    import:
+      - "optional:nacos:mall-service.yaml"
+      - "optional:file:./agentBackend/.jianshan/bridge.properties"
+      - "optional:file:../agentBackend/.jianshan/bridge.properties"
+      - "optional:file:../../agentBackend/.jianshan/bridge.properties"
   cloud:
     nacos:
       server-addr: ${NACOS_ADDRESS:127.0.0.1:8848}

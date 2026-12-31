@@ -1,3 +1,4 @@
+import "./mall.css";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import { isAgentFeatureEnabled } from "./adapters/agentResponseAdapter";
@@ -5,11 +6,11 @@ import { EvaluationPanel } from "./components/EvaluationPanel";
 import { MessageList } from "./components/MessageList";
 import { SampleQuestions } from "./components/SampleQuestions";
 import { TracePanel } from "./components/TracePanel";
-import { getLessonScenarioSet } from "./data/demoScenarios";
+import { getDemoScenarioSet } from "./data/demoScenarios";
 import { useAgentChat } from "./hooks/useAgentChat";
 import type { AgentCapabilityManifest, ChatResponse, DemoUser, DemoUserCreatePayload, ReasoningView } from "./types/api";
 
-type LearningToggles = {
+type PanelToggles = {
   tools: boolean;
   rag: boolean;
   reasoning: boolean;
@@ -17,6 +18,7 @@ type LearningToggles = {
 
 export default function App() {
   const {
+    mall, connectMall, disconnectMall, connecting, connectionError,
     users,
     selectedUser,
     selectedUserId,
@@ -44,11 +46,11 @@ export default function App() {
     submitFeedback,
   } = useAgentChat();
   const scenarioSet = useMemo(
-    () => getLessonScenarioSet(selectedUserId, agentCapabilities.lesson?.number),
-    [selectedUserId, agentCapabilities.lesson?.number],
+    () => getDemoScenarioSet(selectedUserId),
+    [selectedUserId],
   );
   const [draft, setDraft] = useState(scenarioSet.defaultQuestion);
-  const [toggles, setToggles] = useState<LearningToggles>({
+  const [toggles, setToggles] = useState<PanelToggles>({
     tools: false,
     rag: false,
     reasoning: false,
@@ -66,8 +68,8 @@ export default function App() {
         : "off";
 
   useEffect(() => {
-    setDraft(scenarioSet.defaultQuestion);
-  }, [scenarioSet.defaultQuestion]);
+    setDraft(mall ? (mall.orders.length ? `帮我查订单 ${mall.orders[0]} 的物流` : "降噪蓝牙耳机多少钱？") : scenarioSet.defaultQuestion);
+  }, [mall, scenarioSet.defaultQuestion]);
 
   useEffect(() => {
     setToggles((current) => ({
@@ -77,7 +79,7 @@ export default function App() {
     }));
   }, [learningAvailability.tools, learningAvailability.rag, learningAvailability.reasoning]);
 
-  function toggleLearning(key: keyof LearningToggles) {
+  function togglePanel(key: keyof PanelToggles) {
     if (!learningAvailability[key]) {
       return;
     }
@@ -105,22 +107,32 @@ export default function App() {
     <main className="app-shell">
       <header className="app-header">
         <div>
-          <p className="eyebrow">E-commerce Agent Debug Console</p>
-          <h1>小哲电商客服 Agent 调试后台</h1>
+          <p className="eyebrow">JIANSHAN MALL · AGENT CONSOLE</p>
+          <h1>青橙优选 · 智能售后服务 Agent 调试后台</h1>
         </div>
-        <p>围绕小哲电商公司的客户服务，观察工具、RAG、工作流、HITL、Hooks、成本和评测信号如何支撑 Agent 回答。</p>
+        <p>查询商城商品、订单与物流，查看退换政策、知识引用和人工审批记录。</p>
       </header>
 
       <AgentTargetBanner baseUrl={agentBaseUrl} capabilities={agentCapabilities} error={capabilitiesError} />
 
-      <UserSwitcher
+      <section className="mall-connection">
+        <div>
+          <strong>{mall ? `商城账号 · ${mall.nickname}（${mall.userId}）` : "演示模式"}</strong>
+          <p>{mall ? "实时查询商品、订单、物流与售后。审批仅演示流程，不提交退款。" : "演示用户无权查询真实订单。请先在同一浏览器登录商城。"}</p>
+          {connectionError && <p role="alert">{connectionError}</p>}
+        </div>
+        <button disabled={connecting || isLoading || isResuming} onClick={mall ? disconnectMall : connectMall}>
+          {connecting ? "连接中…" : mall ? "返回演示模式" : "连接商城账号"}
+        </button>
+      </section>
+      {!mall && <UserSwitcher
         users={users}
         selectedUserId={selectedUserId}
         selectedUser={selectedUser}
         isCreatingUser={isCreatingUser}
         onSelectUser={selectUser}
         onCreateUser={createUser}
-      />
+      />}
 
       <section className="top-grid" aria-label="对话与调试">
         <MessageList messages={messages} isLoading={isLoading} />
@@ -142,7 +154,7 @@ export default function App() {
         <form className="panel composer-panel" onSubmit={handleSubmit}>
           <div className="panel-header">
             <span>输入用户问题</span>
-            <small>默认就是跑通效果；按需打开学习开关后发送给 Agent</small>
+            <small>默认就是跑通效果；按需打开展示选项后发送给 Agent</small>
           </div>
 
           <textarea
@@ -160,7 +172,7 @@ export default function App() {
                 <button
                   className={toggles.tools ? "active" : ""}
                   disabled={!learningAvailability.tools}
-                  onClick={() => toggleLearning("tools")}
+                  onClick={() => togglePanel("tools")}
                   type="button"
                   aria-pressed={toggles.tools}
                 >
@@ -170,7 +182,7 @@ export default function App() {
                 <button
                   className={toggles.rag ? "active" : ""}
                   disabled={!learningAvailability.rag}
-                  onClick={() => toggleLearning("rag")}
+                  onClick={() => togglePanel("rag")}
                   type="button"
                   aria-pressed={toggles.rag}
                 >
@@ -180,7 +192,7 @@ export default function App() {
                 <button
                   className={toggles.reasoning ? "active" : ""}
                   disabled={!learningAvailability.reasoning}
-                  onClick={() => toggleLearning("reasoning")}
+                  onClick={() => togglePanel("reasoning")}
                   type="button"
                   aria-pressed={toggles.reasoning}
                 >
@@ -195,7 +207,12 @@ export default function App() {
           </div>
         </form>
 
-        <SampleQuestions scenarioSet={scenarioSet} disabled={isLoading} onSelect={setDraft} />
+        {mall ? <section className="mall-orders">
+          <h3>最近订单</h3>
+          <p>选择订单填入问题，也可以直接输入其他订单号。</p>
+          {!mall.orders.length && <p>当前账号暂无订单。</p>}
+          {mall.orders.map(no => <button key={no} onClick={() => setDraft(`帮我查订单 ${no} 的物流`)}>{no}</button>)}
+        </section> : <SampleQuestions scenarioSet={scenarioSet} disabled={isLoading} onSelect={setDraft} />}
       </section>
 
       <EvaluationPanel
@@ -222,17 +239,17 @@ function AgentTargetBanner({
   capabilities: AgentCapabilityManifest;
   error?: string;
 }) {
-  const lessonTitle = capabilities.lesson?.title || capabilities.agent?.version || "目标 Agent";
-  const lessonId = capabilities.lesson?.id || capabilities.agent?.version || "unknown";
+  const serviceTitle = capabilities.service?.title || capabilities.agent?.version || "目标 Agent";
+  const serviceId = capabilities.service?.id || capabilities.agent?.version || "unknown";
   const enabledFeatures = Object.entries(capabilities.features ?? {}).filter(([, enabled]) => enabled).length;
   const totalFeatures = Object.keys(capabilities.features ?? {}).length;
 
   return (
     <section className="capability-banner" aria-label="当前 Agent 能力配置">
       <div>
-        <strong>{lessonTitle}</strong>
+        <strong>{serviceTitle}</strong>
         <span>
-          {lessonId} · {baseUrl}
+          {serviceId} · {baseUrl}
         </span>
       </div>
       <div className="capability-banner-meta">
@@ -340,7 +357,7 @@ function UserSwitcher({
           ))}
           <button type="button" className={isAdding ? "active add-user" : "add-user"} onClick={() => setIsAdding((value) => !value)}>
             <strong>新增用户</strong>
-            <small>写入模拟电商后端</small>
+            <small>创建商城调试用户</small>
           </button>
         </div>
         <div className="user-summary">

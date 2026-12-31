@@ -21,13 +21,16 @@ public class AgentServiceAuthenticationFilter extends OncePerRequestFilter {
 
     public static final String SERVICE_TOKEN_HEADER = "X-Agent-Service-Token";
     public static final String DELEGATED_USER_HEADER = "X-Agent-User-Id";
-    public static final String SERVICE_PRINCIPAL = "xiaozhe-agent-service";
+    public static final String SERVICE_PRINCIPAL = "jianshan-agent-service";
     public static final String SERVICE_ROLE = "ROLE_AGENT_SERVICE";
 
     private final String configuredToken;
+    private final String bridgeToken;
 
     public AgentServiceAuthenticationFilter(
-        @Value("${agent.service.auth-token:}") String configuredToken) {
+        @Value("${agent.service.auth-token:}") String configuredToken,
+        @Value("${agent.bridge.token:}") String bridgeToken) {
+        this.bridgeToken = bridgeToken;
         this.configuredToken = configuredToken;
     }
 
@@ -35,19 +38,20 @@ public class AgentServiceAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String presentedToken = request.getHeader(SERVICE_TOKEN_HEADER);
+        boolean bridge = request.getServletPath().startsWith("/api/agent/private/");
         if (SecurityContextHolder.getContext().getAuthentication() == null
-            && tokenMatches(presentedToken)) {
+            && tokenMatches(bridge ? bridgeToken : configuredToken, presentedToken)) {
             var authentication = new UsernamePasswordAuthenticationToken(
                 SERVICE_PRINCIPAL,
                 null,
-                List.of(new SimpleGrantedAuthority(SERVICE_ROLE))
+                List.of(new SimpleGrantedAuthority(bridge ? "ROLE_AGENT_BRIDGE" : SERVICE_ROLE))
             );
             SecurityContextHolder.getContext().setAuthentication(authentication);
         }
         filterChain.doFilter(request, response);
     }
 
-    private boolean tokenMatches(String presentedToken) {
+    private boolean tokenMatches(String configuredToken, String presentedToken) {
         if (!StringUtils.hasText(configuredToken) || !StringUtils.hasText(presentedToken)) {
             return false;
         }

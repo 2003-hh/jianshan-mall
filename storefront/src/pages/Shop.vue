@@ -42,7 +42,7 @@ const refresh = ref(0)
 const highlights = ref({})
 const hero = computed(() => highlights.value[1])
 const selectionProducts = computed(() => [7, 3, 5].map(id => highlights.value[id]).filter(Boolean))
-const coffeeMachine = computed(() => highlights.value[13])
+const studyTablet = computed(() => highlights.value[8])
 const purchaseMax = computed(() => Math.min(99, product.value?.stock || 0))
 const [featuredViewport, featuredCarousel] = emblaCarouselVue({
   active: false,
@@ -61,12 +61,12 @@ watch(featuredCarousel, (carousel, _, onCleanup) => {
   carousel.on('select', updateIndex).on('reInit', updateIndex)
   onCleanup(() => carousel.off('select', updateIndex).off('reInit', updateIndex))
 })
-const homeCoffee = useTemplateRef('homeCoffee')
+const homeStudy = useTemplateRef('homeStudy')
 const homeSelection = useTemplateRef('homeSelection')
 const photoDialog = useTemplateRef('photoDialog')
 const categoryPhotos = computed(() => new Map(matches.value.map(item => [item.category, item.image])))
 
-watch(homeCoffee, async (section, _, onCleanup) => {
+watch(homeStudy, async (section, _, onCleanup) => {
   if (!section) return
   let cancelled = false
   let motion
@@ -80,7 +80,7 @@ watch(homeCoffee, async (section, _, onCleanup) => {
   gsap.registerPlugin(ScrollTrigger)
   motion = gsap.matchMedia()
   motion.add('(prefers-reduced-motion: no-preference)', () => {
-    gsap.fromTo('.coffee-image', { y: -7, scale: 1.08 }, {
+    gsap.fromTo('.study-image', { y: -7, scale: 1.08 }, {
       y: 7,
       scale: 1.08,
       ease: 'none',
@@ -100,17 +100,9 @@ watch(homeCoffee, async (section, _, onCleanup) => {
       end: 'bottom top',
       toggleClass: 'selection-in-view',
     })
-    const steamTrigger = ScrollTrigger.create({
-      trigger: section,
-      start: 'top 90%',
-      end: 'bottom top',
-      toggleClass: 'steam-in-view',
-    })
     return () => {
       selectionTrigger.kill()
-      steamTrigger.kill()
       selection.classList.remove('selection-in-view')
-      section.classList.remove('steam-in-view')
     }
   })
 }, { flush: 'post' })
@@ -149,7 +141,7 @@ watch([() => route.name, () => route.params.id, query, category, sort, bounds, p
     loading.value = true
     try {
       if (name === 'home') {
-        const items = await Promise.all([1, 7, 3, 5, 13].map(catalogItem))
+        const items = await Promise.all([1, 7, 3, 5, 8].map(catalogItem))
         if (current) highlights.value = Object.fromEntries(items.filter(Boolean).map(item => [item.id, item]))
       } else if (name === 'catalog') {
         const result = await catalog({ keyword, category: group === allCategories ? '' : group,
@@ -292,19 +284,20 @@ watch([product, () => store.user], ([item, user]) => {
       <HomeGrainient />
       <div class="wrap home-hero-inner">
         <div class="home-hero-copy">
+          <span class="campus-label">青橙优选 · 自习装备</span>
           <h1><span>{{ hero.name }}</span></h1>
           <p>{{ hero.description }}</p>
           <strong class="price">¥{{ hero.price.toLocaleString() }}</strong>
           <RouterLink class="btn" :to="'/products/' + hero.id">看耳机详情</RouterLink>
         </div>
-        <img :src="hero.image" :alt="hero.name" fetchpriority="high">
+        <img src="/products/qc-library.webp" :alt="hero.name" fetchpriority="high">
       </div>
     </section>
 
     <RouterLink to="/seckill" class="sale-entry">
       <span class="wrap">
         <b>限时秒杀</b>
-        <span>查看场次与秒杀价</span>
+        <span>校园限量发售 · 预约开抢提醒</span>
         <strong>浏览活动　→</strong>
       </span>
     </RouterLink>
@@ -312,7 +305,7 @@ watch([product, () => store.user], ([item, user]) => {
     <section v-if="selectionProducts.length && !loading && !error" ref="homeSelection" class="home-selection" aria-labelledby="home-selection-title">
       <div class="wrap">
         <div class="between home-selection-heading">
-          <h2 id="home-selection-title"><ShinyText text="本期精选" trigger="view" color="#263c33" shine-color="#937649" :speed="0.9" /></h2>
+          <h2 id="home-selection-title"><ShinyText text="校园精选" trigger="view" color="#263c33" shine-color="#937649" :speed="0.9" /></h2>
           <RouterLink to="/products">浏览全部商品　→</RouterLink>
         </div>
         <div id="featured-viewport" ref="featuredViewport" class="featured-viewport">
@@ -346,23 +339,32 @@ watch([product, () => store.user], ([item, user]) => {
       </div>
     </section>
 
-    <section v-if="coffeeMachine && !loading && !error" ref="homeCoffee" class="home-coffee">
-      <div class="coffee-scene">
-        <div class="coffee-frame">
-          <div class="coffee-image">
-            <img :src="coffeeMachine.image" :alt="coffeeMachine.name">
-            <span class="coffee-steam" aria-hidden="true"><i></i><i></i><i></i></span>
+    <section v-if="studyTablet && !loading && !error" ref="homeStudy" class="home-study">
+      <div class="study-scene">
+        <div class="study-frame">
+          <div class="study-image">
+            <img src="/products/qc-classroom.webp" loading="lazy" :alt="studyTablet.name">
           </div>
         </div>
       </div>
-      <div class="wrap home-coffee-inner">
-        <div class="home-coffee-copy">
-          <h2>{{ coffeeMachine.name.replace('工坊', '工坊\n') }}</h2>
-          <strong class="price">¥{{ coffeeMachine.price.toLocaleString() }}</strong>
-          <RouterLink class="btn outline" :to="'/products/' + coffeeMachine.id">看咖啡机详情</RouterLink>
+      <div class="wrap home-study-inner">
+        <div class="home-study-copy">
+          <h2>{{ studyTablet.name }}</h2>
+          <strong class="price">¥{{ studyTablet.price.toLocaleString() }}</strong>
+          <RouterLink class="btn outline" :to="'/products/' + studyTablet.id">看平板详情</RouterLink>
         </div>
       </div>
     </section>
+    <nav v-if="!loading && !error" class="wrap campus-scenes" aria-label="按校园场景选购">
+      <RouterLink :to="{ path: '/products', query: { category: '手机平板' } }">
+        <img src="/products/qc-campus.webp" loading="lazy" width="1024" height="576" alt="">
+        <span>课堂笔记 · 手机平板 →</span>
+      </RouterLink>
+      <RouterLink :to="{ path: '/products', query: { category: '电脑外设' } }">
+        <img src="/products/qc-dorm.webp" loading="lazy" width="1024" height="576" alt="">
+        <span>宿舍桌搭 · 电脑外设 →</span>
+      </RouterLink>
+    </nav>
   </template>
 
   <!-- 商品列表 / 搜索结果 -->

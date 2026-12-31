@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.teachdemo.trade.support.SupportRepository">
-  <sql id="c">id,buyer_user_id,owner_id,status,round_no,queue_no,queued_at,last_seq,buyer_read_seq,needs_reply,version,updated_at,last_human_role,last_human_at,claimed_at</sql>
-  <sql id="m">seq,sender_role,sender_user_id,client_message_id,body,order_no,after_sale_request_id,created_at</sql>
+  <sql id="c">id,buyer_user_id,owner_id,status,round_no,queue_no,queued_at,last_seq,buyer_read_seq,needs_reply,version,updated_at,last_human_role,last_human_at,claimed_at,ai_start_seq,ai_pending_seq,ai_pending_at,handoff_reason,handoff_at</sql>
+  <sql id="m">seq,sender_role,sender_user_id,client_message_id,body,order_no,after_sale_request_id,created_at,reply_to_seq</sql>
   <sql id="s">s.admin_user_id,COALESCE(NULLIF(p.nickname,''),a.username),s.availability,s.connected,s.capacity,s.occupied,s.version</sql>
   <sql id="seatFrom">
     FROM support_seat s JOIN user_account a ON a.user_id=s.admin_user_id AND a.status='ACTIVE'
@@ -25,11 +25,44 @@
   <insert id="open">INSERT INTO support_conversation(buyer_user_id,updated_at) VALUES (#{buyer},UTC_TIMESTAMP(6))</insert>
   <update id="enqueue">
     UPDATE support_conversation SET owner_id=NULL,status='WAITING',queue_no=#{number},queued_at=UTC_TIMESTAMP(6),
+      ai_pending_seq=NULL,ai_pending_at=NULL,
+      <if test="newRound">handoff_reason=NULL,handoff_at=NULL,ai_start_seq=NULL,</if>
       claimed_at=NULL,last_human_role=NULL,last_human_at=NULL,round_no=round_no+IF(#{newRound},1,0),needs_reply=TRUE,version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
   </update>
   <update id="assign">
     UPDATE support_conversation SET owner_id=#{owner},status='SERVING',version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
   </update>
+  <update id="startAi">
+    UPDATE support_conversation SET status='AI_SERVING',round_no=round_no+1,ai_start_seq=last_seq+1,
+      handoff_reason=NULL,handoff_at=NULL,claimed_at=NULL,last_human_at=NULL,last_human_role=NULL,
+      version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
+  </update>
+  <update id="pendingAi">
+    UPDATE support_conversation SET ai_pending_seq=last_seq,ai_pending_at=UTC_TIMESTAMP(6),
+      needs_reply=FALSE,version=version+1 WHERE id=#{id}
+  </update>
+  <update id="finishAi">
+    UPDATE support_conversation SET ai_pending_seq=NULL,ai_pending_at=NULL,last_seq=last_seq+1,
+      needs_reply=FALSE,version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
+  </update>
+  <update id="handoff">
+    UPDATE support_conversation SET handoff_reason=#{reason},handoff_at=UTC_TIMESTAMP(6),
+      last_human_role='BUYER',last_human_at=UTC_TIMESTAMP(6),needs_reply=TRUE WHERE id=#{id}
+  </update>
+  <insert id="insertAi">
+    INSERT INTO support_message(support_round,conversation_id,seq,sender_role,body,created_at,reply_to_seq,agent_trace_id,agent_intent,workflow_id)
+    VALUES ((SELECT round_no FROM support_conversation WHERE id=#{id}),#{id},#{seq},'AI',#{body},UTC_TIMESTAMP(6),#{trigger},#{trace},#{intent},#{workflow})
+  </insert>
+  <select id="context" resultType="com.teachdemo.trade.support.SupportRows$Message">
+    SELECT <include refid="m"/> FROM support_message WHERE conversation_id=#{id} AND seq BETWEEN #{start} AND #{trigger}
+      AND sender_role IN ('BUYER','AI') ORDER BY seq DESC LIMIT 11
+  </select>
+  <select id="stalledAi" resultType="long">
+    SELECT id FROM support_conversation WHERE status='AI_SERVING'
+      AND ((ai_pending_seq IS NOT NULL AND (#{enabled}=FALSE OR ai_pending_at &lt;= UTC_TIMESTAMP(6)-INTERVAL 90 SECOND))
+        OR (ai_pending_seq IS NULL AND updated_at &lt;= UTC_TIMESTAMP(6)-INTERVAL 30 MINUTE))
+    ORDER BY updated_at,id LIMIT 20
+  </select>
   <update id="end">
     UPDATE support_conversation SET owner_id=NULL,status='ENDED',claimed_at=NULL,queue_no=NULL,queued_at=NULL,
       needs_reply=FALSE,version=version+1,updated_at=UTC_TIMESTAMP(6) WHERE id=#{id}
@@ -67,9 +100,9 @@
       AND client_message_id=#{key}
   </select>
   <insert id="addMessage">
-    INSERT INTO support_message(conversation_id,seq,sender_user_id,sender_role,client_message_id,body,
+    INSERT INTO support_message(support_round,conversation_id,seq,sender_user_id,sender_role,client_message_id,body,
       order_no,after_sale_request_id,created_at)
-    VALUES (#{id},#{seq},#{user},#{role},#{key},#{body},#{order},#{sale},UTC_TIMESTAMP(6))
+    VALUES ((SELECT round_no FROM support_conversation WHERE id=#{id}),#{id},#{seq},#{user},#{role},#{key},#{body},#{order},#{sale},UTC_TIMESTAMP(6))
   </insert>
   <update id="advanceMessage">
     UPDATE support_conversation SET last_seq=#{seq},updated_at=UTC_TIMESTAMP(6),

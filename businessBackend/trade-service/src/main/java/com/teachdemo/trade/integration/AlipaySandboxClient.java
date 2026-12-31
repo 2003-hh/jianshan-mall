@@ -120,7 +120,7 @@ public class AlipaySandboxClient {
         // 选择电脑网站的即时到账产品。
         model.setProductCode("FAST_INSTANT_TRADE_PAY");
         // 在收银台显示商城名和订单号。
-        model.setSubject("见山商城 " + order.orderNo());
+        model.setSubject("青橙优选 " + order.orderNo());
         // 转成普通十进制文本，避免科学计数法，金额来自已存支付单。
         model.setTotalAmount(payment.amount().toPlainString());
         // 将数据库 UTC 截止时间换算到东八区并按渠道格式输出。

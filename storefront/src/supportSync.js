@@ -78,11 +78,16 @@ export function useConversationHistory(request) {
     const current = generation
     let cursor = backwards ? messages.value[0]?.seq : messages.value.at(-1)?.seq
     const initial = !cursor
+    // 草稿更新沿用原消息序号，从最早的待确认卡片开始补拉。
+    if (!backwards && !initial) {
+      const pending = messages.value.find(item => item.afterSaleDraft?.status === 'PENDING_CONFIRMATION')
+      if (pending) cursor = Number(pending.seq) - 1
+    }
     let more = false
     let batch = []
     do {
       const query = new URLSearchParams({ size: 30 })
-      if (cursor) query.set(backwards ? 'beforeSeq' : 'afterSeq', cursor)
+      if (!initial) query.set(backwards ? 'beforeSeq' : 'afterSeq', cursor)
       const result = await request('/conversations/' + id + '/messages?' + query)
       if (generation !== current) return
       const items = result.items ?? []
@@ -92,7 +97,15 @@ export function useConversationHistory(request) {
       if (!items.length || next <= (Number(cursor) || 0)) break
       cursor = next
     } while (!initial && !backwards && more)
-    messages.value = [...new Map([...messages.value, ...batch].map(item => [String(item.seq), item])).values()]
+    const indexed = new Map(messages.value.map(item => [String(item.seq), item]))
+    for (const item of batch) {
+      const key = String(item.seq)
+      const previous = indexed.get(key)?.afterSaleDraft
+      if (previous && (previous.version > item.afterSaleDraft?.version ||
+        (previous.status !== 'PENDING_CONFIRMATION' && item.afterSaleDraft?.status === 'PENDING_CONFIRMATION'))) continue
+      indexed.set(key, item)
+    }
+    messages.value = [...indexed.values()]
       .sort((a, b) => Number(a.seq) - Number(b.seq))
     if (initial || backwards) older.value = more
     return messages.value.at(-1)?.seq

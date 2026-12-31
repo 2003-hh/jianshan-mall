@@ -7,6 +7,6 @@
     <RouterLink to="/subscriptions">我的预约</RouterLink>
     <RouterLink to="/notifications">站内消息</RouterLink>
     <RouterLink to="/addresses">收货地址</RouterLink>
-    <RouterLink :to="{ name: 'order-support' }">联系人工客服</RouterLink>
+    <RouterLink :to="{ name: 'order-support' }">联系客服</RouterLink>
   </nav>
 </template>

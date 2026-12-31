@@ -26,7 +26,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Configuration
 class SeckillSecurity {
     @Bean
-    SecurityFilterChain security(HttpSecurity http, InternalClient upstream, ObjectMapper json) throws Exception {
+    SecurityFilterChain security(HttpSecurity http, @org.springframework.beans.factory.annotation.Value("${management.server.port}") int managementPort, InternalClient upstream, ObjectMapper json) throws Exception {
         var paths = PathPatternRequestMatcher.withDefaults();
         var admin = paths.matcher("/api/admin/seckill/**");
         var buyer = new org.springframework.security.web.util.matcher.OrRequestMatcher(
@@ -74,6 +74,8 @@ class SeckillSecurity {
                 }
             }, AuthorizationFilter.class)
             .authorizeHttpRequests(auth -> auth.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .requestMatchers(request -> request.getLocalPort()==managementPort
+                    && "GET".equals(request.getMethod()) && "/actuator/prometheus".equals(request.getRequestURI())).permitAll()
                 .requestMatchers("/actuator/health").permitAll()
                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/mall/seckill/activities",
                     "/api/mall/seckill/activities/*").permitAll()

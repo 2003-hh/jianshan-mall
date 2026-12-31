@@ -273,7 +273,7 @@ function money(price) {
 <template>
   <main v-if="!user" class="login-page">
     <form class="login-panel" @submit.prevent="resume(true)">
-      <div class="brand"><span class="mark" aria-hidden="true">山</span><b>见山商城</b></div>
+      <div class="brand"><span class="mark" aria-hidden="true">橙</span><b>青橙优选</b></div>
       <h1>商家登录</h1>
       <p v-if="booting" role="status">正在检查登录状态…</p>
       <template v-else>
@@ -286,7 +286,7 @@ function money(price) {
   </main>
   <div v-else class="layout">
     <aside class="sidebar">
-      <div class="brand"><span class="mark" aria-hidden="true">山</span><div><b>见山商城</b><small>商家管理</small></div></div>
+      <div class="brand"><span class="mark" aria-hidden="true">橙</span><div><b>青橙优选</b><small>商家管理</small></div></div>
       <nav aria-label="工作台">
         <span class="nav-label">日常经营</span>
         <a href="#products" :aria-current="currentPage === 'products' ? 'page' : undefined"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12 4 7.5M12 12v9M8 5.2l8 4.5"/></svg>商品管理</a>

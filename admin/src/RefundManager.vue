@@ -8,6 +8,34 @@ const status = ref('')
 const page = ref(1)
 const records = ref(null)
 const selected = ref('')
+const consultation = ref(null)
+const consulting = ref(false)
+const consultationError = ref('')
+let consultationRevision = 0
+function closeConsultation() {
+  consultationRevision++
+  consulting.value = false
+  consultation.value = null
+  consultationError.value = ''
+}
+watch(selected, closeConsultation, { flush: 'sync' })
+onBeforeUnmount(closeConsultation)
+async function showConsultation() {
+  if (consulting.value) return
+  const revision = ++consultationRevision
+  consulting.value = true
+  consultationError.value = ''
+  try {
+    const data = await adminRefund('/' + encodeURIComponent(selected.value) + '/support-messages')
+    if (revision === consultationRevision) consultation.value = data.items
+  } catch (failure) {
+    if (revision !== consultationRevision) return
+    if (failure.status === 401) handle(failure)
+    consultationError.value = failure.status === 403 ? '当前账号无权查看关联咨询。' : '暂时无法读取咨询记录，请重试。'
+  } finally {
+    if (revision === consultationRevision) consulting.value = false
+  }
+}
 const detail = ref(null)
 const loading = ref(true)
 const busy = ref(false)
@@ -169,6 +197,31 @@ async function write(suffix, body, message) {
       </template>
       <div v-else-if="detail" class="list-head refund-detail">
         <h2>{{ refundLabel(detail.status) }}</h2>
+        <p>申请来源　{{ detail.source === 'AI_SUPPORT' ? '智能客服' : '普通申请' }}</p>
+        <section v-if="detail.source === 'AI_SUPPORT' || detail.conversationId || detail.workflowId" class="consultation">
+          <p v-if="detail.conversationId">关联会话　{{ detail.conversationId }}</p>
+          <p v-if="detail.workflowId">工作流　{{ detail.workflowId }}</p>
+          <button type="button" :disabled="consulting" @click="consultation ? closeConsultation() : showConsultation()">
+            {{ consulting ? '正在读取…' : consultation ? '收起关联咨询' : '查看关联咨询' }}
+          </button>
+          <p v-if="consultationError" role="alert">{{ consultationError }}</p>
+          <template v-if="consultation">
+            <small>仅展示关联轮次最近 50 条消息 · 只读</small>
+            <p v-if="!consultation.length">暂无关联咨询记录。</p>
+            <ol v-else>
+              <li v-for="message in consultation" :key="message.seq">
+                <small>{{ { BUYER:'买家', SEAT:'人工坐席', AI:'青橙智能客服', SYSTEM:'接待通知' }[message.senderRole] }} · {{ localTime(message.createdAt) }}</small>
+                <p v-if="message.body">{{ message.body }}</p>
+                <div v-if="message.orderCard">订单 {{ message.orderCard.orderNo }} · ¥{{ message.orderCard.payable }}</div>
+                <div v-if="message.afterSaleCard">售后 {{ message.afterSaleCard.requestId }} · {{ refundLabel(message.afterSaleCard.status) }}</div>
+                <div v-if="message.afterSaleDraft">
+                  申请草稿 · {{ message.afterSaleDraft.productName }} · {{ refundTypes[message.afterSaleDraft.type] }} · ¥{{ message.afterSaleDraft.amount }}
+                  <p>{{ message.afterSaleDraft.reasonLabel }} {{ message.afterSaleDraft.note }}</p>
+                </div>
+              </li>
+            </ol>
+          </template>
+        </section>
         <p><a :href="'#orders/' + encodeURIComponent(detail.orderNo)">订单 {{ detail.orderNo }} →</a></p>
         <p>申请金额 ¥{{ detail.amount ?? '—' }} · 申请时间 {{ localTime(detail.createdAt) }}</p>
         <p>售后类型　{{ refundTypes[detail.type] || detail.requestType || '—' }}</p>
@@ -214,5 +267,11 @@ async function write(suffix, body, message) {
 
 <style scoped>
 .refund-detail{display:grid;gap:10px}
+.consultation { display:grid; gap:8px; padding:14px; background:#f3f5ef; border-radius:10px; overflow-wrap:anywhere; font-size:14px }
+.consultation button { justify-self:start }
+.consultation ol { list-style:none; padding:0 12px; margin:0; max-height:40dvh; overflow:auto; background:white; border-radius:8px }
+.consultation li { padding:10px 0; border-bottom:1px solid #e2e7dd }
+.consultation li p { white-space:pre-wrap }
+.consultation small { color:var(--muted) }
 .refund-detail textarea{max-width:36rem}
 </style>

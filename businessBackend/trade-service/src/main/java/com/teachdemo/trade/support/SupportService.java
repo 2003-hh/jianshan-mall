@@ -1,6 +1,9 @@
 package com.teachdemo.trade.support;
 
 import com.teachdemo.trade.order.OrderService;
+import com.teachdemo.trade.aftersale.AfterSaleData.Apply;
+import com.teachdemo.trade.aftersale.AfterSaleService;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.teachdemo.trade.shared.Money;
 import com.teachdemo.trade.shared.TradeException;
 import com.teachdemo.trade.support.SupportRows.Conversation;
@@ -25,8 +28,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(isolation = Isolation.READ_COMMITTED)
 public class SupportService {
     public record Notice(String buyerId, String seatId, boolean queue, SupportData.Event event) {}
+    @Autowired private WorkflowRepository workflows;
+    @Autowired private AfterSaleService sales;
     private final SupportRepository repo;
     private final ApplicationEventPublisher events;
+    @Value("${SUPPORT_AI_ENABLED:false}")
+    private boolean aiEnabled;
     private final int capacity;
     private final int grace;
     private final int inviteSeconds;
@@ -74,7 +81,7 @@ public class SupportService {
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED,noRollbackFor=TradeException.class)
-    public SupportData.Message send(String user, boolean admin, long id, SupportData.Send input) {
+    public SupportData.Message send(String user, boolean admin, long id, SupportData.Send input,String cookie) {
         String key = input.clientMessageId();
         String text = input.body() == null ? "" : input.body().strip();
         String order = cardNumber(input.orderNo());
@@ -106,6 +113,25 @@ public class SupportService {
                 throw conflict("SUPPORT_OWNER_CHANGED","本轮接待已结束，请刷新");
             }
         }
+        boolean explicit=!admin && text.matches("(请|请帮我|帮我|我要|我想|想要)?(转接?|找|接入|联系|需要)?人工(客服|服务|坐席)?[！!。]*");
+        if (!admin && "ENDED".equals(row.status()) && aiEnabled && !explicit) {
+            repo.startAi(id);
+            row=repo.conversation(id);
+            repo.event(row,null,null,"AI_STARTED",null,null,null);
+        }
+        if (!admin && "AI_SERVING".equals(row.status())) {
+            add(row,user,"BUYER",key,text,order,sale);
+            if (explicit || !aiEnabled) {
+                transfer(repo.conversation(id),explicit?"USER_REQUEST":"AGENT_UNAVAILABLE");
+            } else {
+                repo.pendingAi(id);
+                var pending=repo.conversation(id);
+                changed(pending,null);
+                events.publishEvent(new SupportAgent.Job(id,pending.roundNo(),pending.lastSeq(),user,cookie));
+            }
+            return message(row,repo.duplicate(id,user,key));
+        }
+        boolean direct=explicit && "ENDED".equals(row.status());
         boolean enqueue = !admin && ("ENDED".equals(row.status()) || "LEFT_MESSAGE".equals(row.status()));
         if (enqueue) {
             enqueue(row, "ENDED".equals(row.status()));
@@ -114,10 +140,178 @@ public class SupportService {
         }
         add(row, user, admin ? "SEAT" : "BUYER", key, text, order, sale);
         if (enqueue) {
+            if (direct) repo.handoff(id,"USER_REQUEST");
+            changed(repo.conversation(id),null);
             match();
             queueChanged();
         }
         return message(row, repo.duplicate(id, user, key));
+    }
+
+    public SupportData.Conversation handoff(String user,long id,Long round) {
+        repo.lockQueue();
+        var row=access(user,false,id,true);
+        if (round==null || row.roundNo()!=round || !List.of("AI_SERVING","WAITING","SERVING").contains(row.status()))
+            throw conflict("SUPPORT_ROUND_CHANGED","咨询轮次已变化，请刷新");
+        if ("AI_SERVING".equals(row.status())) {
+            add(row,user,"BUYER",null,"转人工",null,null);
+            transfer(repo.conversation(id),"USER_REQUEST");
+        }
+        return view(repo.conversation(id),user,false);
+    }
+
+    private void transfer(Conversation row,String reason) {
+        expireDrafts(row.id(),null);
+        enqueue(row,false);
+        repo.handoff(row.id(),reason);
+        var waiting=repo.conversation(row.id());
+        repo.event(waiting,null,null,"HANDOFF",null,null,null);
+        changed(waiting,null);
+        match();
+        queueChanged();
+    }
+
+    static boolean current(Conversation row,SupportAgent.Job job) {
+        return row!=null && "AI_SERVING".equals(row.status()) && row.roundNo()==job.round()
+            && Objects.equals(row.aiPendingSeq(),job.seq()) && row.buyerId().equals(job.buyer());
+    }
+
+    // 线程池拒绝时也可能从 AFTER_COMMIT 回调进入，必须使用新事务。
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.REQUIRES_NEW,
+                   isolation=Isolation.READ_COMMITTED)
+    public void complete(SupportAgent.Job job,SupportAgent.Answer answer) {
+        repo.lockQueue();
+        var row=repo.lockConversation(job.id());
+        if (!current(row,job)) return;
+        if (!aiEnabled) transfer(row,"AGENT_UNAVAILABLE");
+        else reply(row,answer);
+    }
+
+    private void reply(Conversation row,SupportAgent.Answer answer) {
+        if (answer.draft()!=null) answer=prepare(row,answer);
+        repo.insertAi(row.id(),row.lastSeq()+1,row.aiPendingSeq(),answer.body(),answer.trace(),answer.intent(),answer.workflow());
+        repo.finishAi(row.id());
+        var updated=repo.conversation(row.id());
+        events.publishEvent(new Notice(row.buyerId(),null,false,
+            new SupportData.Event("MESSAGE_CREATED",row.id(),updated.lastSeq(),updated.version(),null)));
+        if (answer.reason()!=null) transfer(updated,answer.reason());
+        else changed(updated,null);
+    }
+
+    private SupportAgent.Answer prepare(Conversation row,SupportAgent.Answer answer) {
+        var input=answer.draft();
+        String hint="订单售后条件已变化，请重新选择订单和原因。";
+        if (workflows.existing(answer.workflow())==null) {
+            try {
+                var quote=sales.quote(row.buyerId(),input.order(),new Apply(null,input.type(),input.reason(),input.note()));
+                if (quote.existing()==null) {
+                    expireDrafts(row.id(),input.order());
+                    workflows.create(row,answer.workflow(),input,quote);
+                    return answer;
+                }
+                hint="该订单已有售后申请，请在售后详情查看进度。";
+            } catch (TradeException invalid) {
+                // 不回显未经商城核实的订单信息。
+            }
+        } else hint="请查看原售后确认卡片。";
+        return new SupportAgent.Answer(hint,null,answer.trace(),answer.intent(),answer.workflow());
+    }
+
+    private void expireDrafts(long id,String order) {
+        for (long key:workflows.pending(id,order)) closeDraft(workflows.lock(key));
+    }
+
+    private void closeDraft(WorkflowRepository.Row d) {
+        if (workflows.finish(d.id(),"EXPIRED",null,null)==1)
+            workflows.emit(d.workflow(),"DRAFT_EXPIRED",null,null);
+    }
+
+    private static TradeException stale() {
+        return conflict("DRAFT_CONFLICT","草稿已失效或售后条件发生变化，请刷新消息并重新确认");
+    }
+
+    public SupportData.Draft decide(String user,long id,long draft,long version,boolean confirm) {
+        repo.lockQueue();
+        var row=repo.lockConversation(id);
+        var d=workflows.lock(draft);
+        if (row==null || d==null || d.conversation()!=id || !user.equals(row.buyerId()) || !user.equals(d.buyer()))
+            throw new TradeException(HttpStatus.NOT_FOUND,"DRAFT_NOT_FOUND","售后草稿不存在");
+        if (confirm && "SUBMITTED".equals(d.status())) return d.card();
+        if (!d.pending() || d.version()!=version || d.expired() || row.roundNo()!=d.round()
+            || !"AI_SERVING".equals(row.status())) throw stale();
+        if (!confirm) {
+            if (workflows.finish(draft,"CANCELLED",null,null)!=1) throw stale();
+            workflows.emit(d.workflow(),"DRAFT_CANCELLED",null,null);
+        } else {
+            var input=new Apply(null,d.type(),d.code(),d.note());
+            AfterSaleService.Quote q;
+            try { q=sales.quote(user,d.orderNo(),input); }
+            catch (TradeException invalid) { throw stale(); }
+            if (q.existing()!=null) {
+                // 在其他入口已提交，仅展示原单，不接管其审核事件。
+                if (workflows.finish(draft,"SUBMITTED",q.existing(),null)!=1) throw stale();
+                workflows.emit(d.workflow(),"DRAFT_CANCELLED",null,null);
+                notifySale(row,d.round(),q.existing(),"该订单已有售后申请，已为您找到原单，未重复提交。",null);
+            } else {
+                if (q.payment()!=d.payment() || !d.amount().equals(q.amount()) || !d.label().equals(q.label())
+                    || !d.product().equals(q.product())) throw stale();
+                var sale=sales.apply(user,d.orderNo(),d.key(),input);
+                if (workflows.finish(draft,"SUBMITTED",sale.requestId(),sale.requestId())!=1) throw stale();
+                workflows.emit(d.workflow(),"APPLICATION_SUBMITTED",sale.status(),null);
+                notifySale(row,d.round(),sale.requestId(),"售后申请已提交，正在等待商家审核。",null);
+            }
+        }
+        workflows.touch(id);
+        changed(repo.conversation(id),null);
+        return workflows.lock(draft).card();
+    }
+
+    @Transactional(readOnly=true)
+    public SupportData.Messages history(String request) {
+        var d=workflows.linked(request);
+        if (d==null) return new SupportData.Messages(List.of(),false);
+        var row=repo.conversation(d.conversation());
+        var messages=new ArrayList<>(workflows.history(row.id(),d.round()));
+        Collections.reverse(messages);
+        return new SupportData.Messages(messages.stream().map(m->message(row,m)).toList(),false);
+    }
+
+    // 业务通知仅追加消息，不改变人工接待、转接版本、超时或 AI 上下文。
+    private void notifySale(Conversation row,long round,String request,String body,String event) {
+        workflows.notifyBuyer(row.id(),round,row.lastSeq()+1,body,request,event);
+        workflows.advance(row.id());
+        events.publishEvent(new Notice(row.buyerId(),row.ownerId(),false,
+            new SupportData.Event("MESSAGE_CREATED",row.id(),row.lastSeq()+1,row.version(),null)));
+    }
+
+    public void delivered(WorkflowRepository.Event event,String body) {
+        if (body==null) {
+            workflows.result(event,"DELIVERED",null);
+            return;
+        }
+        repo.lockQueue();
+        var row=repo.lockConversation(event.conversation());
+        if (workflows.result(event,"DELIVERED",null)==1)
+            notifySale(row,event.round(),event.request(),body,event.event());
+    }
+
+    private void recoverAi() {
+        var now=LocalDateTime.now(ZoneOffset.UTC);
+        for (long id:repo.stalledAi(aiEnabled)) {
+            var row=repo.lockConversation(id);
+            if (!"AI_SERVING".equals(row.status())) continue;
+            if (row.aiPendingSeq()!=null) {
+                if (!aiEnabled) transfer(row,"AGENT_UNAVAILABLE");
+                else if (!row.aiPendingAt().plusSeconds(90).isAfter(now))
+                    reply(row,SupportAgent.Answer.unavailable("AGENT_TIMEOUT"));
+            } else if (!row.updatedAt().plusMinutes(30).isAfter(now)) {
+                expireDrafts(id,null);
+                repo.end(id);
+                var ended=repo.conversation(id);
+                repo.event(ended,null,null,"ENDED",null,null,null);
+                changed(ended,null);
+            }
+        }
     }
 
     public SupportData.Conversation read(String user, boolean admin, long id, Long seq) {
@@ -235,6 +429,7 @@ public class SupportService {
         var invitation = repo.pending(id);
         if (invitation != null) finishInvitation(invitation, "CANCELLED");
         repo.event(row, row.ownerId(), null, "ENDED", null, null, null);
+        expireDrafts(id,null);
         repo.end(id);
         if (row.ownerId() != null) repo.reconcile(row.ownerId());
         changed(repo.conversation(id), row.ownerId());
@@ -327,6 +522,15 @@ public class SupportService {
 
     public List<String> recover() {
         repo.lockQueue();
+        recoverAi();
+        for (long id:workflows.overdue()) {
+            var d=workflows.lock(id);
+            if (d.pending() && d.expired()) {
+                closeDraft(d);
+                workflows.touch(d.conversation());
+                changed(repo.conversation(d.conversation()),null);
+            }
+        }
         for (var invitation : repo.expiredInvitations()) finishInvitation(invitation, "EXPIRED");
         boolean updated=false;
         for (long id:repo.overdueConversations()) updated |= expire(repo.lockConversation(id),false);
@@ -482,18 +686,20 @@ public class SupportService {
         long read = admin ? repo.seatRead(row.id(), user) : row.buyerReadSeq();
         return new SupportData.Conversation(row.id(), row.status(), row.ownerId(), ownerName(row),
             admin ? buyerName(row) : null, row.roundNo(), instant(row.queuedAt()), row.lastSeq(), read,
-            repo.unread(row.id(), read, admin ? "SEAT" : "BUYER"), row.needsReply(), row.version(), instant(row.updatedAt()));
+            repo.unread(row.id(), read, admin ? "SEAT" : "BUYER"), row.needsReply(), row.version(), instant(row.updatedAt()),
+            aiEnabled,"AI_SERVING".equals(row.status()) && row.aiPendingSeq()!=null,row.handoffReason(),instant(row.handoffAt()));
     }
 
     private SupportData.Message message(Conversation row, Message msg) {
         var order = msg.orderNo() == null ? null : repo.orderCard(row.buyerId(), msg.orderNo());
         var sale = msg.afterSaleRequestId() == null ? null : repo.saleCard(row.buyerId(), msg.afterSaleRequestId());
         var sender = "SEAT".equals(msg.senderRole()) ? repo.seat(msg.senderId()) : null;
-        return new SupportData.Message(msg.seq(), msg.senderRole(), sender == null ? null : sender.displayName(),
+        var draft="AI".equals(msg.senderRole()) ? workflows.message(row.id(),msg.seq()):null;
+        return new SupportData.Message(msg.seq(), msg.senderRole(), "AI".equals(msg.senderRole()) ? "青橙智能客服" : sender == null ? null : sender.displayName(),
             msg.clientMessageId(), msg.body(), instant(msg.createdAt()),
             order == null ? null : new SupportData.OrderCard(order.orderNo(), OrderService.displayState(order.status()),
                 order.total() == null ? null : Money.format(order.total())),
-            sale == null ? null : new SupportData.AfterSaleCard(sale.requestId(), sale.orderNo(), sale.status()));
+            sale == null ? null : new SupportData.AfterSaleCard(sale.requestId(), sale.orderNo(), sale.status()),msg.replyToSeq(),draft==null ? null:draft.card());
     }
 
     private String ownerName(Conversation row) {
